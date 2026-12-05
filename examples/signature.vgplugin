@@ -1,0 +1,9 @@
+vibegram=2
+id=local.signature
+name=Моя подпись
+description=Подпись с датой для сообщений и копирования
+version=1.0
+
+[rule]
+match=/подпись
+replace=—{n}Отправлено из VibeGram · {date}

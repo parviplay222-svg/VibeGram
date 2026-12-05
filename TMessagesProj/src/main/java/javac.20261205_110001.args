@@ -1,0 +1,6 @@
+-proc:none
+-d
+/tmp/jx
+-Xmaxerrs
+2000
+com/vibegram/messenger/utils/ui/LiquidGlassGuard.java

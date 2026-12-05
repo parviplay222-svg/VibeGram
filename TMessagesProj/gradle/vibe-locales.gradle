@@ -1,0 +1,26 @@
+ext.generatedVibeLocaleAssets = layout.buildDirectory.dir("generated/vibe_locales/main")
+
+android {
+    sourceSets {
+        main {
+            assets.srcDir(generatedVibeLocaleAssets.get().asFile)
+        }
+    }
+}
+
+def syncVibeLocaleAssets = tasks.register("syncVibeLocaleAssets", Sync) {
+    from("src/main/res") {
+        include("**/vibe.xml")
+        includeEmptyDirs = false
+        eachFile { details ->
+            details.path = "vibe_locales/${details.relativePath.parent}/${details.name}"
+        }
+    }
+    into(generatedVibeLocaleAssets)
+}
+
+tasks.configureEach { task ->
+    if (task.name.startsWith("merge") && task.name.endsWith("Assets")) {
+        task.dependsOn(syncVibeLocaleAssets)
+    }
+}

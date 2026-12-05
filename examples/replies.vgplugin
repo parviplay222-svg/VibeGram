@@ -1,0 +1,26 @@
+# Пример набора быстрых фраз. Строки с # — комментарии.
+vibegram=2
+id=examples.replies
+name=Быстрые ответы
+description=Частые ответы и поиск в одну команду
+author=VibeGram
+version=1.0
+
+[rule]
+match=/ок
+replace=Принято, сделаю сегодня 👍
+
+[rule]
+match=/позже
+replace=Сейчас занят, отвечу после {time}.
+scope=message
+
+[rule]
+match=/г
+replace=https://www.google.com/search?q={text}
+mode=prefix
+
+[rule]
+match=/адрес
+replace=г. Москва, ул. Примерная, д. 1{n}Вход со двора, код 1234
+scope=clipboard
