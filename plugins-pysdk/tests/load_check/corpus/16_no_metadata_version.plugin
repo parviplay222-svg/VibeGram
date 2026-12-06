@@ -1,0 +1,11 @@
+__id__ = "plain"
+__name__ = "No versions at all"
+
+from base_plugin import BasePlugin
+from file_utils import get_plugins_dir, read_file, write_file
+from log_utils import Logger
+
+
+class Plain(BasePlugin):
+    def on_plugin_load(self):
+        self.dir = get_plugins_dir()

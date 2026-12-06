@@ -1,0 +1,21 @@
+__id__ = "hello_extera"
+__name__ = "Hello (exteraGram style)"
+__description__ = "v2 of the same plugin: an update"
+__version__ = "2.0"
+__min_version__ = "12.6.0"
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from ui.settings import Switch
+from com.exteragram.messenger import ExteraConfig
+
+
+class HelloPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook(priority=5)
+        _ = ExteraConfig.pluginsSafeMode
+
+    def create_settings(self):
+        return [Switch(key="on", text="On", default=True)]
+
+    def on_send_message_hook(self, account, params):
+        return HookResult()

@@ -916,8 +916,7 @@ class InstallPluginBottomSheet(
         val red = getThemedColor(Theme.key_text_RedRegular)
         val radius = dp(getSectionRadiusDp().toFloat())
         val plate = TextView(activity).apply {
-            typeface = AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_MONO)
-            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
             setTextColor(red)
             setPadding(dp(16f), dp(14f), dp(16f), dp(12F))
             background = Theme.createRoundRectDrawable(
@@ -954,8 +953,8 @@ class InstallPluginBottomSheet(
     private fun showError(message: String) {
         val text = message.trim()
         val appearing = errorText == null
-        errorText = text
-        errorTextView?.text = text
+        errorText = text // the full text, copied on tap
+        errorTextView?.text = com.vibegram.messenger.plugins.utils.PluginErrorText.forDisplay(text)
 
         adapter?.update(true)
         if (appearing) {

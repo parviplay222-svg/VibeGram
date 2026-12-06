@@ -1,0 +1,22 @@
+__id__ = "request_hooks"
+__name__ = "Request hooks"
+__version__ = "1.0"
+__sdk_version__ = "1.4.6"
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from org.telegram.tgnet import TLRPC
+
+
+class ReqPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_hook("TL_messages_sendMessage")
+        self.add_hook("TL_updateNewMessage", match_substring=True)
+
+    def pre_request_hook(self, request_name, account, request):
+        return HookResult()
+
+    def post_request_hook(self, request_name, account, response, error):
+        return HookResult(strategy=HookStrategy.DEFAULT)
+
+    def on_update_hook(self, update_name, account, update):
+        return HookResult()

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs the VibeGram build bot on this server (Ubuntu/Debian, root).
 #   VGBOT_TOKEN=<bot token> VGBOT_OWNER=<your Telegram id> bash install.sh
+# optional: VGBOT_GITHUB_TOKEN=<GitHub token> (or send /github <token> to the bot later), VGBOT_GITHUB_REPO=VibeGram
 # Never commit a real token to the repository.
 set -euo pipefail
 
@@ -32,7 +33,7 @@ fi
 say "Пакеты"
 export DEBIAN_FRONTEND=noninteractive
 need=()
-for c in curl python3 unzip; do command -v "$c" >/dev/null || need+=("$c"); done
+for c in curl python3 unzip git; do command -v "$c" >/dev/null || need+=("$c"); done
 command -v docker >/dev/null || need+=(docker.io)
 if ((${#need[@]})); then
   apt-get update -qq
@@ -66,10 +67,20 @@ DATA_HOST="$(docker volume inspect -f '{{.Mountpoint}}' vgbot-api-data)"
 # ---------------------------------------------------------------- bot
 say "Бот"
 install -m 755 "$BOT_SRC" /opt/vgbot/bot.py
-TOKEN="$TOKEN" OWNER="$OWNER" REPO="$REPO" DATA_HOST="$DATA_HOST" python3 - <<'PY'
+TOKEN="$TOKEN" OWNER="$OWNER" REPO="$REPO" DATA_HOST="$DATA_HOST" GH="${VGBOT_GITHUB_TOKEN:-}" \
+GH_REPO="${VGBOT_GITHUB_REPO:-}" python3 - <<'PY'
 import json, os
+prev = {}
+try:  # a reinstall keeps the GitHub settings made with /github
+    prev = json.load(open("/etc/vgbot/config.json"))
+except Exception:
+    pass
 cfg = {"token": os.environ["TOKEN"], "owner": int(os.environ["OWNER"]), "api": "http://127.0.0.1:8081",
        "repo": os.environ["REPO"], "data_host": os.environ["DATA_HOST"]}
+gh = os.environ.get("GH") or prev.get("github_token")
+if gh:
+    cfg["github_token"] = gh
+cfg["github_repo"] = os.environ.get("GH_REPO") or prev.get("github_repo") or "VibeGram"
 old = os.umask(0o077)
 with open("/etc/vgbot/config.json", "w") as f:
     json.dump(cfg, f, indent=1)

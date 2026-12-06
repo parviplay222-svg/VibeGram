@@ -9,8 +9,8 @@
 # Licensed under the GNU GPL v. 3 or later, with the additional terms
 # in ADDITIONAL_TERMS.md at the root of the repository.
 
-__version__ = "1.4.6.6"
-version = (1, 4, 6, 6)
+__version__ = "1.4.6.7"
+version = (1, 4, 6, 7)
 version_str = __version__
 
 __beta__ = False
@@ -209,6 +209,13 @@ def setup_hooks():
 
 def __start__():
     try:
+        # plugins written for exteraGram name its Java classes (com.exteragram.messenger…): translate them
+        from vibe_utils import compat
+        compat.install()
+    except Exception:
+        import traceback
+        sys.stderr.write(traceback.format_exc())
+    try:
         _remove_safe_mode_importers()
         _reset_state()
         if check_safemode():
@@ -233,6 +240,12 @@ def __start__():
 def __stop__():
     from vibe_utils.lifecycle import stop_all
     stop_all()
+    try:
+        from vibe_utils import compat
+        compat.uninstall()
+    except Exception:
+        import traceback
+        sys.stderr.write(traceback.format_exc())
     try:
         _remove_safe_mode_importers()
     except:

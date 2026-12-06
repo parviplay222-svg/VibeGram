@@ -49,7 +49,7 @@ import org.telegram.ui.Components.CubicBezierInterpolator;
 import org.telegram.ui.Components.LayoutHelper;
 
 /**
- * The streak screen of one chat: the days in a row, both avatars, the animated mascot, what is left to do today,
+ * The streak screen of one chat: the days in a row, both avatars, Telegram's animated 🔥, what is left to do today,
  * the way to the next level and the level badges. Its own light palette in the level colour, like a card, in any theme.
  * When a new level is reached it opens with a short celebration.
  */
@@ -62,7 +62,7 @@ public class StreakActivity extends BaseFragment implements NotificationCenter.N
     private GradientDrawable background;
     private TextView titleChip, daysLabel, daysNumber, statusText, progressText, meRow, peerRow, recordText;
     private ImageView meCheck, peerCheck;
-    private StreakMascotView mascot;
+    private StreakFireView fireView;
     private ProgressView progressView;
     private BadgesView badgesView;
     private FrameLayout celebration;
@@ -173,11 +173,11 @@ public class StreakActivity extends BaseFragment implements NotificationCenter.N
         header.addView(avatars(context), LayoutHelper.createFrame(116, 68, Gravity.RIGHT | Gravity.TOP, 0, 6, 20, 0));
         content.addView(header, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
 
-        // mascot
-        mascot = new StreakMascotView(context);
-        content.addView(mascot, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 250, 0, 4, 0, 0));
+        // fireView
+        fireView = new StreakFireView(context, currentAccount);
+        content.addView(fireView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 250, 0, 4, 0, 0));
 
-        // status under the mascot
+        // status under the fireView
         statusText = text(context, 15, INK, true);
         statusText.setGravity(Gravity.CENTER);
         statusText.setPadding(dp(18), dp(10), dp(18), dp(10));
@@ -335,8 +335,8 @@ public class StreakActivity extends BaseFragment implements NotificationCenter.N
         String name = peerName();
         titleChip.setText(name);
         daysNumber.setText(String.valueOf(info.count));
-        mascot.setLook(Math.max(info.count, 1), burned ? StreakMascotView.MOOD_BURNED
-                : info.state == StreakController.STATE_AT_RISK ? StreakMascotView.MOOD_WORRIED : StreakMascotView.MOOD_HAPPY);
+        fireView.setLook(Math.max(info.count, 1), burned ? StreakFireView.MOOD_BURNED
+                : info.state == StreakController.STATE_AT_RISK ? StreakFireView.MOOD_WORRIED : StreakFireView.MOOD_HAPPY);
 
         switch (info.state) {
             case StreakController.STATE_ACTIVE:
@@ -388,8 +388,8 @@ public class StreakActivity extends BaseFragment implements NotificationCenter.N
     @Override
     public void onResume() {
         super.onResume();
-        if (mascot != null) {
-            mascot.setPaused(false);
+        if (fireView != null) {
+            fireView.setPaused(false);
         }
         AndroidUtilities.cancelRunOnUIThread(ticker);
         ticker.run();
@@ -398,8 +398,8 @@ public class StreakActivity extends BaseFragment implements NotificationCenter.N
     @Override
     public void onPause() {
         super.onPause();
-        if (mascot != null) {
-            mascot.setPaused(true);
+        if (fireView != null) {
+            fireView.setPaused(true);
         }
         AndroidUtilities.cancelRunOnUIThread(ticker);
     }
@@ -448,8 +448,8 @@ public class StreakActivity extends BaseFragment implements NotificationCenter.N
         cardView.setClipToOutline(true);
         RaysView rays = new RaysView(context);
         cardView.addView(rays, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-        StreakMascotView big = new StreakMascotView(context);
-        big.setLook(count, StreakMascotView.MOOD_HAPPY);
+        StreakFireView big = new StreakFireView(context, currentAccount);
+        big.setLook(count, StreakFireView.MOOD_HAPPY);
         cardView.addView(big, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER, 20, 30, 20, 20));
         TextView badge = text(context, 15, Color.WHITE, true);
         badge.setText(milestoneName(milestone));
@@ -498,8 +498,8 @@ public class StreakActivity extends BaseFragment implements NotificationCenter.N
                 }
             }
         }).start();
-        if (mascot != null) {
-            AndroidUtilities.runOnUIThread(mascot::jump, 150);
+        if (fireView != null) {
+            AndroidUtilities.runOnUIThread(fireView::jump, 150);
         }
     }
 
@@ -619,23 +619,28 @@ public class StreakActivity extends BaseFragment implements NotificationCenter.N
                 boolean done = reached >= ms;
                 if (i > 0) {
                     line.setColor(done ? ColorUtils.blendARGB(StreakArt.milestoneColors(ms)[1], Color.WHITE, 0.55f) : 0xFFE9E5EA);
-                    canvas.drawLine(cx - step + size / 2f + dp(6), size / 2f + dp(2), cx - size / 2f - dp(6), size / 2f + dp(2), line);
+                    canvas.drawLine(cx - step + size / 2f + dp(9), size / 2f + dp(6), cx - size / 2f - dp(9), size / 2f + dp(6), line);
                 }
                 int[] c = StreakArt.milestoneColors(ms);
                 if (done) {
-                    StreakArt.drawFlame(canvas, paint, cx - size / 2f, 0, size, c[0], c[1], 1f);
+                    // the level colour as a soft disc under a real 🔥
+                    paint.setColor(ColorUtils.blendARGB(c[1], Color.WHITE, 0.78f));
+                    canvas.drawCircle(cx, size / 2f + dp(6), size / 2f + dp(5), paint);
+                    StreakArt.drawFire(canvas, cx - size * 0.38f, size * 0.12f + dp(6) - size * 0.04f, size * 0.76f, 1f, 1f, paint, c[0], c[1]);
                 } else {
-                    StreakArt.drawFlame(canvas, paint, cx - size / 2f, 0, size, 0xFFE4E0E6, 0xFFCDC7D0, 1f);
+                    paint.setColor(0xFFF1EFF2);
+                    canvas.drawCircle(cx, size / 2f + dp(6), size / 2f + dp(5), paint);
+                    StreakArt.drawFire(canvas, cx - size * 0.38f, size * 0.12f + dp(6) - size * 0.04f, size * 0.76f, 0f, 0.45f, paint, 0xFFE4E0E6, 0xFFCDC7D0);
                 }
                 label.setColor(done ? INK : 0xFFA59FA8);
                 label.setTypeface(done ? AndroidUtilities.bold() : Typeface.DEFAULT);
                 String t = ms >= 365 ? LocaleController.getString(R.string.VgStreakYearShort) : LocaleController.formatString(R.string.VgStreakDaysShort, ms);
-                canvas.drawText(t, cx, size + dp(24), label);
+                canvas.drawText(t, cx, size + dp(30), label);
             }
         }
     }
 
-    /** Slowly turning light rays behind the mascot on the celebration card. */
+    /** Slowly turning light rays behind the fireView on the celebration card. */
     private static class RaysView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.Path ray = new android.graphics.Path();

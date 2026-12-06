@@ -1,0 +1,24 @@
+__id__ = "extera_imports"
+__name__ = "Uses exteraGram Java classes"
+__version__ = "2.1"
+__author__ = "@dev"
+__min_version__ = "12.5.1"
+
+from base_plugin import BasePlugin
+from com.exteragram.messenger.plugins import PluginsController
+from com.exteragram.messenger import ExteraConfig
+from com.exteragram.messenger.utils import AppUtils
+from com.exteragram.messenger.plugins.ui import PluginSettingsActivity
+from hook_utils import find_class
+
+
+class ImportsPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.controller = PluginsController.getInstance()
+        self.cfg = ExteraConfig
+        cls = find_class("com.exteragram.messenger.plugins.PluginsController")
+        if cls is None:
+            raise RuntimeError("find_class did not resolve the old exteraGram name")
+        cls2 = find_class("com.exteragram.messenger.ExteraConfig")
+        if cls2 is None:
+            raise RuntimeError("renamed class not resolved")

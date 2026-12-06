@@ -1,0 +1,12 @@
+__id__ = "dash-id-plugin"
+__name__ = "Id with a dash"
+__version__ = "1.0"
+__min_version__ = "11.12.0"
+
+from base_plugin import BasePlugin
+from extera_utils import lifecycle
+
+
+class DashPlugin(BasePlugin):
+    def on_plugin_load(self):
+        pass

@@ -1,0 +1,27 @@
+__id__ = "method_hook"
+__name__ = "Xposed method hook"
+__version__ = "3.0"
+__min_version__ = "12.1"
+
+from base_plugin import BasePlugin, MethodHook, MethodReplacement
+from hook_utils import find_class, get_private_field
+from java import jint
+
+
+class TitleHook(MethodHook):
+    def before_hooked_method(self, param):
+        pass
+
+    def after_hooked_method(self, param):
+        pass
+
+
+class HookPlugin(BasePlugin):
+    def on_plugin_load(self):
+        chat = find_class("org.telegram.ui.ChatActivity")
+        if chat is None:
+            raise RuntimeError("ChatActivity missing")
+        m = chat.getClass().getDeclaredMethod("onResume")
+        self.hook_method(m, TitleHook())
+        profile = find_class("org.telegram.ui.ProfileActivity")
+        self.hook_all_methods(profile, "onResume", TitleHook()) if profile else None

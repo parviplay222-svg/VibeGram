@@ -338,14 +338,14 @@ public class AppUtils {
     }
 
     public static int compareVersionValues(String version1, String version2) {
-        String[] parts1 = version1.split("\\.");
-        String[] parts2 = version2.split("\\.");
+        String[] parts1 = (version1 == null ? "" : version1.trim()).split("\\.");
+        String[] parts2 = (version2 == null ? "" : version2.trim()).split("\\.");
 
         int maxLength = Math.max(parts1.length, parts2.length);
 
         for (int i = 0; i < maxLength; i++) {
-            int v1 = i < parts1.length ? Integer.parseInt(parts1[i]) : 0;
-            int v2 = i < parts2.length ? Integer.parseInt(parts2[i]) : 0;
+            int v1 = i < parts1.length ? versionPart(parts1[i]) : 0;
+            int v2 = i < parts2.length ? versionPart(parts2[i]) : 0;
 
             if (v1 != v2) {
                 return Integer.compare(v1, v2);
@@ -353,5 +353,18 @@ public class AppUtils {
         }
 
         return 0;
+    }
+
+    /** The leading number of a version part: "5" -> 5, "1-beta" -> 1, "rc" -> 0, so no version text can throw. */
+    private static int versionPart(String part) {
+        if (part == null) {
+            return 0;
+        }
+        String p = part.trim();
+        int end = 0;
+        while (end < p.length() && end < 9 && Character.isDigit(p.charAt(end))) {
+            end++;
+        }
+        return end == 0 ? 0 : Integer.parseInt(p.substring(0, end));
     }
 }

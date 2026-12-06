@@ -1,0 +1,24 @@
+__id__ = "hello_extera"
+__name__ = "Hello (exteraGram style)"
+__description__ = "Replies .hi with a greeting"
+__author__ = "@someone"
+__version__ = "1.0"
+__icon__ = "exteraPlugins/1"
+__min_version__ = "11.12.0"
+
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from android_utils import log
+
+
+class HelloPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_on_send_message_hook()
+        log("hello loaded")
+
+    def on_send_message_hook(self, account, params) -> HookResult:
+        if not isinstance(getattr(params, "message", None), str):
+            return HookResult()
+        if params.message == ".hi":
+            params.message = "Привет!"
+            return HookResult(strategy=HookStrategy.MODIFY, params=params)
+        return HookResult()

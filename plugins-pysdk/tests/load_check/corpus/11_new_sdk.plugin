@@ -1,0 +1,11 @@
+__id__ = "new_sdk"
+__name__ = "Asks for a newer SDK"
+__version__ = "1.0"
+__sdk_version__ = ">=1.5.0"
+__app_version__ = ">=12.9.0"
+
+from base_plugin import BasePlugin
+
+class NewSdkPlugin(BasePlugin):
+    def on_plugin_load(self):
+        pass

@@ -1963,6 +1963,7 @@ public class ChatActivity extends BaseFragment implements
     private final static int export_history = 98;
     private final static int vibe_silence = 150;
     private final static int vibe_streak = 151;
+    private final static int vibe_msg_stats = 152;
     private boolean vibeStreakHintChecked;
 
     /** VibeGram: the streak right after the name in the header (bright when today counts, pale until then); a tap on it opens the streak. */
@@ -4408,6 +4409,8 @@ public class ChatActivity extends BaseFragment implements
                     toggleMute(false);
                 } else if (id == vibe_silence) {
                     showSilenceDialog();
+                } else if (id == vibe_msg_stats) {
+                    com.vibegram.messenger.stats.MessageStatsSheet.show(ChatActivity.this, getDialogId());
                 } else if (id == vibe_streak) {
                     if (currentUser != null) {
                         com.vibegram.messenger.streak.StreakActivity.open(ChatActivity.this, currentUser.id);
@@ -4936,6 +4939,8 @@ public class ChatActivity extends BaseFragment implements
             if (chatMode == MODE_DEFAULT && (currentUser != null || currentChat != null) && currentEncryptedChat == null) {
                 // VibeGram: export any chat — a ZIP with the text and the media
                 headerItem.lazilyAddSubItem(export_history, R.drawable.msg_download, LocaleController.getString(R.string.VgExportChat));
+                // VibeGram: how many messages a day or a period has, yours and theirs
+                headerItem.lazilyAddSubItem(vibe_msg_stats, R.drawable.msg_stats, LocaleController.getString(R.string.VgStatsMenu));
             }
             if (chatMode == MODE_DEFAULT && currentUser != null && !currentUser.self && !currentUser.bot && currentEncryptedChat == null) {
                 headerItem.lazilyAddSubItem(vibe_silence, R.drawable.msg_mute_period, LocaleController.getString(R.string.VgSilence));

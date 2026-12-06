@@ -17,6 +17,9 @@ public final class VibeChannel {
     public static final long ID = 6090913966L;
     public static final String USERNAME = "vibe_grammm";
 
+    /** Where the source code is published (GPL: everyone who gets the app can get its source). Empty = not yet. */
+    public static final String SOURCE_URL = "https://github.com/parviplay222-svg/VibeGram";
+
     private VibeChannel() {
     }
 

@@ -1,0 +1,18 @@
+__id__ = "app_events"
+__name__ = "App events and alert"
+__version__ = "1.0-beta"
+__min_version__ = "12.5.1-beta"
+
+from base_plugin import BasePlugin, AppEvent
+from ui.alert import AlertDialogBuilder
+from client_utils import get_last_fragment
+from org.telegram.messenger import ApplicationLoader, AndroidUtilities, LocaleController, R
+
+
+class EventsPlugin(BasePlugin):
+    def on_app_event(self, event_type):
+        if event_type == AppEvent.START:
+            pass
+
+    def on_plugin_load(self):
+        self.dp = AndroidUtilities.dp(8)

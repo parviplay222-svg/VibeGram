@@ -1,0 +1,10 @@
+__id__ = "numeric_meta"
+__name__ = "Numeric metadata"
+__version__ = 2
+__min_version__ = 11.12
+__sdk_version__ = 1.4
+
+from base_plugin import BasePlugin
+
+class NumericPlugin(BasePlugin):
+    pass

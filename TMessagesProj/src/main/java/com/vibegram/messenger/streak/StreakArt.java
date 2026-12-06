@@ -77,6 +77,39 @@ public final class StreakArt {
         corePath.close();
     }
 
+    private static android.graphics.drawable.Drawable fireEmoji;
+    private static final Paint layerPaint = new Paint();
+    private static float layerSaturation = -1f;
+
+    /**
+     * Telegram's own 🔥 emoji with its top-left corner at (x, y), {@code size} px square: the same flame people see in chats.
+     * {@code saturation} below 1 makes it paler (grey at 0), {@code alpha} fades it. Falls back to the drawn flame.
+     */
+    public static void drawFire(Canvas canvas, float x, float y, float size, float saturation, float alpha, Paint fallbackPaint, int top, int bottom) {
+        if (fireEmoji == null) {
+            fireEmoji = org.telegram.messenger.Emoji.getEmojiDrawable("\uD83D\uDD25");
+        }
+        if (fireEmoji == null) {
+            drawFlame(canvas, fallbackPaint, x, y, size, top, bottom, alpha);
+            return;
+        }
+        fireEmoji.setBounds((int) x, (int) y, (int) (x + size), (int) (y + size));
+        if (saturation >= 1f && alpha >= 1f) {
+            fireEmoji.draw(canvas);
+            return;
+        }
+        if (layerSaturation != saturation) {
+            android.graphics.ColorMatrix m = new android.graphics.ColorMatrix();
+            m.setSaturation(saturation);
+            layerPaint.setColorFilter(new android.graphics.ColorMatrixColorFilter(m));
+            layerSaturation = saturation;
+        }
+        layerPaint.setAlpha((int) (255 * alpha));
+        canvas.saveLayer(x, y, x + size, y + size, layerPaint);
+        fireEmoji.draw(canvas);
+        canvas.restore();
+    }
+
     /** Draws the flame icon with its top-left corner at (x, y), {@code size} px square. */
     public static void drawFlame(Canvas canvas, Paint paint, float x, float y, float size, int top, int bottom, float alpha) {
         canvas.save();
@@ -138,7 +171,8 @@ public final class StreakArt {
             Paint.FontMetrics fm = paint.getFontMetrics();
             float textCenter = y + (fm.ascent + fm.descent) / 2f;
             float ix = x + AndroidUtilities.dp(5);
-            drawFlame(canvas, iconPaint, ix, textCenter - size / 2f - size * 0.04f, size, c[0], c[1], alpha);
+            // while today is still open the flame is pale, like a fire that needs feeding
+            drawFire(canvas, ix, textCenter - size / 2f - size * 0.06f, size, atRisk ? 0.15f : 1f, atRisk ? 0.7f : 1f, iconPaint, c[0], c[1]);
             numberPaint.setColor(c[2]);
             numberPaint.setAlpha((int) (255 * (atRisk ? 0.6f : 1f)));
             canvas.drawText(number, ix + size + AndroidUtilities.dp(1.5f), y, numberPaint);

@@ -1,0 +1,24 @@
+__id__ = "typed_plugin"
+__name__ = "Typed plugin with helpers"
+__version__ = "1.0"
+
+from dataclasses import dataclass
+from typing import Optional
+from base_plugin import BasePlugin, HookResult, HookStrategy
+from client_utils import send_request, RequestCallback, get_messages_controller
+from org.telegram.tgnet import TLRPC
+from java.util import ArrayList
+
+
+@dataclass
+class Cfg:
+    prefix: str = "."
+
+
+class TypedPlugin(BasePlugin):
+    cfg: Optional[Cfg] = None
+
+    def on_plugin_load(self):
+        self.cfg = Cfg()
+        req = TLRPC.TL_messages_getDialogs()
+        send_request(req, RequestCallback(lambda res, err: None))

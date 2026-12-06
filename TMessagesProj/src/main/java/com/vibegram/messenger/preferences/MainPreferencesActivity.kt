@@ -44,7 +44,8 @@ class MainPreferencesActivity : BasePreferencesActivity() {
         CHATS_CATEGORY,
         PLUGINS_CATEGORY,
         OTHER_CATEGORY,
-        ATTRIBUTION;
+        ATTRIBUTION,
+        SOURCE_CODE;
 
         val id: Int = ordinal + 1
     }
@@ -71,6 +72,10 @@ class MainPreferencesActivity : BasePreferencesActivity() {
         items.add(uButton(PreferenceItem.OTHER_CATEGORY, getString(R.string.LocalOther), R.drawable.msg_fave, linkAlias = "other"))
         items.add(UItem.asShadow())
         items.add(UItem.asHeader(getString(R.string.LioraAbout)))
+        if (com.vibegram.messenger.VibeChannel.SOURCE_URL.isNotEmpty()) {
+            items.add(uButton(PreferenceItem.SOURCE_CODE, getString(R.string.VgLicensesSource), R.drawable.msg_link,
+                subtext = com.vibegram.messenger.VibeChannel.SOURCE_URL.removePrefix("https://")))
+        }
         items.add(uButton(PreferenceItem.ATTRIBUTION, getString(R.string.LioraAttribution), R.drawable.msg_info, subtext = getString(R.string.LioraAttributionInfo), showDivider = false))
         items.add(UItem.asShadow())
     }
@@ -85,22 +90,29 @@ class MainPreferencesActivity : BasePreferencesActivity() {
             PreferenceItem.PLUGINS_CATEGORY -> presentFragment(PluginsActivity())
             PreferenceItem.OTHER_CATEGORY -> presentFragment(OtherPreferencesActivity())
             PreferenceItem.ATTRIBUTION -> showLicenses()
+            PreferenceItem.SOURCE_CODE -> parentActivity?.let { Browser.openUrl(it, com.vibegram.messenger.VibeChannel.SOURCE_URL) }
         }
     }
 
     /** Legal notices required by the license (ADDITIONAL_TERMS.md, section 1). */
     private fun showLicenses() {
         val activity = parentActivity ?: return
-        showDialog(
-            AlertDialog.Builder(activity, resourceProvider)
-                .setTitle(getString(R.string.LioraAttribution))
-                .setMessage(getString(R.string.VgLicensesText))
-                .setPositiveButton(getString(R.string.Close), null)
-                .setNeutralButton(getString(R.string.VgLicensesOriginal)) { _, _ ->
-                    Browser.openUrl(activity, "https://github.com/exteraSquad/exteraGram")
-                }
-                .create()
-        )
+        val builder = AlertDialog.Builder(activity, resourceProvider)
+            .setTitle(getString(R.string.LioraAttribution))
+            .setMessage(getString(R.string.VgLicensesText))
+            .setNeutralButton(getString(R.string.VgLicensesOriginal)) { _, _ ->
+                Browser.openUrl(activity, "https://github.com/exteraSquad/exteraGram")
+            }
+        if (com.vibegram.messenger.VibeChannel.SOURCE_URL.isNotEmpty()) {
+            // VibeGram's own source code (GPL)
+            builder.setPositiveButton(getString(R.string.VgLicensesSource)) { _, _ ->
+                Browser.openUrl(activity, com.vibegram.messenger.VibeChannel.SOURCE_URL)
+            }
+            builder.setNegativeButton(getString(R.string.Close), null)
+        } else {
+            builder.setPositiveButton(getString(R.string.Close), null)
+        }
+        showDialog(builder.create())
     }
 
     override fun onLongClick(item: UItem, view: View, position: Int, x: Float, y: Float): Boolean {

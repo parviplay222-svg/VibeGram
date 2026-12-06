@@ -1,0 +1,8 @@
+__id__ = "broken_syntax"
+__name__ = "Broken"
+__version__ = "1.0"
+
+from base_plugin import BasePlugin
+
+class Broken(BasePlugin)
+    pass

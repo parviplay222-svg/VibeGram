@@ -1,0 +1,12 @@
+__id__ = "with_requirements"
+__name__ = "Declares requirements"
+__version__ = "1.0"
+__requirements__ = ["requests", "pillow>=9.0"]
+__min_version__ = "11.12.0"
+
+from base_plugin import BasePlugin
+
+
+class ReqsPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.ready = True

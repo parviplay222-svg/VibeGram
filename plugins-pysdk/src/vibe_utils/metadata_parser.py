@@ -95,4 +95,21 @@ def get_metadata(file_path):
     if "min_version" in metadata:
         metadata.setdefault("app_version", ">=" + str(metadata.pop("min_version")))
 
+    # a bare version ("12.5.1", 1.4) means "this one or newer"
+    for key in ("app_version", "sdk_version"):
+        value = metadata.get(key)
+        if value is None:
+            continue
+        value = str(value).strip().replace(" ", "")
+        if not value:
+            metadata.pop(key)
+            continue
+        if not value.startswith((">=", "<=", "==", ">", "<")):
+            value = ">=" + value.lstrip("=")
+        metadata[key] = value
+
+    for key in list(metadata):
+        if key != "requirements" and metadata[key] is not None and not isinstance(metadata[key], str):
+            metadata[key] = str(metadata[key])
+
     return metadata

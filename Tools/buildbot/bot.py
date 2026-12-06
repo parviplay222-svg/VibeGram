@@ -10,9 +10,16 @@ Bot API only lets a bot download files up to 20 MB, the source zip is bigger.
 
 Config: /etc/vgbot/config.json
   {"token": "...", "owner": 123, "api": "http://127.0.0.1:8081",
-   "repo": "/root/VibeGram", "data_host": "<docker volume path>"}
-Only the Python standard library and curl are used.
+   "repo": "/root/VibeGram", "data_host": "<docker volume path>",
+   "github_token": "<set with /github in the chat>", "github_repo": "VibeGram"}
+Only the Python standard library, git and curl are used.
+
+GitHub: after every successful build the bot publishes the same sources to a public GitHub repository
+(creating it the first time) and makes a release with the APK. The API keys, the signing key and any other
+secret never go there: known secret files are left out, and the exact values of the api_hash, the bot token
+and the GitHub token are searched for in every file — if one is found, nothing is published.
 """
+import base64
 import html
 import json
 import os
@@ -36,7 +43,9 @@ ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 cfg = {}
 state_lock = threading.Lock()
-state = {"proc": None, "running": False, "started": 0.0, "stage": "", "log": None, "queued": None, "cancelled": False}
+state = {"proc": None, "running": False, "started": 0.0, "stage": "", "log": None, "queued": None, "cancelled": False,
+         "await_token": False}
+PENDING_DIR = os.path.join(WORK, "pending")  # a build waiting for the GitHub token
 
 
 def log(*a):
@@ -261,6 +270,7 @@ def fmt_time(sec):
 
 def run_build(zip_path, name):
     repo = cfg["repo"]
+    src = None
     status = send(f"📦 {name}\nРаспаковываю…")
     t0 = time.time()
     log_path = os.path.join(WORK, f"build-{time.strftime('%Y%m%d-%H%M%S')}.log")
@@ -270,7 +280,6 @@ def run_build(zip_path, name):
         src = unpack(zip_path)
         edit(status, f"📦 {name}\nОбновляю исходники в {repo}…")
         sync(src, repo)
-        shutil.rmtree(os.path.join(WORK, "src"), ignore_errors=True)
 
         env = dict(os.environ)
         env.update(api_keys())
@@ -318,10 +327,12 @@ def run_build(zip_path, name):
                 edit(status, f"⚠️ Сборка прошла ({took}), но APK в out/ не найден")
                 send_file(log_path, "Полный лог сборки")
                 return
-            edit(status, f"✅ Собрано за {took}. Отправляю APK…")
+            version = app_version(src)
+            edit(status, f"✅ VibeGram {version} собран за {took}. Отправляю APK…")
             for a in apks:
                 mb = os.path.getsize(a) / 1048576
-                send_file(a, f"✅ {os.path.basename(a)} ({mb:.0f} МБ), сборка {took}")
+                send_file(a, f"✅ VibeGram {version} — {os.path.basename(a)} ({mb:.0f} МБ), сборка {took}")
+            publish_or_wait(src, apks)
         else:
             edit(status, f"❌ Сборка упала (код {rc}, {took}). Ошибка ниже, полный лог — файлом.")
             send(error_report(log_text), pre=True)
@@ -332,6 +343,8 @@ def run_build(zip_path, name):
         if os.path.exists(log_path) and os.path.getsize(log_path):
             send_file(log_path, "Лог")
     finally:
+        shutil.rmtree(os.path.join(WORK, "src"), ignore_errors=True)
+        self_update()
         with state_lock:
             state.update(running=False, proc=None)
             nxt, state["queued"] = state["queued"], None
@@ -350,6 +363,286 @@ def run_build(zip_path, name):
             start_build(*nxt)
 
 
+# ------------------------------------------------------------------ GitHub
+
+GITHUB_API = "https://api.github.com"
+PUBLIC_DIR = os.path.join(WORK, "public")
+# never published, whatever the archive contains
+SECRET_NAMES = re.compile(r"(^|/)(API_KEYS[^/]*|api\.env|local\.properties|google-services\.json|[^/]*\.jks|[^/]*\.keystore|"
+                          r"keystore\.pass|\.env|config\.json|CLAUDE\.md)$")
+
+
+def gh(method, path, body=None, raw=None, content_type="application/json", url=None):
+    req = urllib.request.Request(url or GITHUB_API + path, method=method,
+                                 data=raw if raw is not None else (json.dumps(body).encode() if body is not None else None))
+    req.add_header("Authorization", "Bearer " + cfg["github_token"])
+    req.add_header("Accept", "application/vnd.github+json")
+    req.add_header("X-GitHub-Api-Version", "2022-11-28")
+    if req.data is not None:
+        req.add_header("Content-Type", content_type)
+    try:
+        with urllib.request.urlopen(req, timeout=1800) as r:
+            data = r.read()
+            return r.status, (json.loads(data) if data else {})
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.load(e)
+        except Exception:
+            return e.code, {}
+
+
+def git(*args, cwd=PUBLIC_DIR, check=True):
+    # the token goes in a header for this one command only: it is never saved in .git/config or the URL
+    auth = base64.b64encode(("x-access-token:" + cfg["github_token"]).encode()).decode()
+    r = subprocess.run(["git", "-c", "http.extraHeader=Authorization: Basic " + auth, *args], cwd=cwd,
+                       capture_output=True, text=True, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    if check and r.returncode != 0:
+        msg = (r.stderr or r.stdout).replace(cfg["github_token"], "***")[-1500:]
+        raise RuntimeError(f"git {args[0]}: {msg}")
+    return r.stdout.strip()
+
+
+def known_secrets():
+    """The exact secret values of this server: none of them may appear in a published file."""
+    values = [cfg.get("token"), cfg.get("github_token")]
+    keys = api_keys()
+    values.append(keys.get("VIBE_API_HASH"))
+    for path in ("~/.vibegram/keystore.pass",):
+        p = os.path.expanduser(path)
+        if os.path.exists(p):
+            values.append(open(p).read().strip())
+    return [v.encode() for v in values if v and len(v) >= 8]
+
+
+def copy_public(src, dest):
+    """dest becomes a copy of src (its .git kept), minus secret files. Returns the secret files left out."""
+    left_out = []
+    for name in os.listdir(dest):
+        if name != ".git":
+            p = os.path.join(dest, name)
+            shutil.rmtree(p) if os.path.isdir(p) and not os.path.islink(p) else os.remove(p)
+    for root, dirs, files in os.walk(src):
+        rel_root = os.path.relpath(root, src)
+        rel_root = "" if rel_root == "." else rel_root
+        dirs[:] = [d for d in dirs if d not in (".git", "out", "build", ".gradle", ".cxx", "__pycache__")]
+        os.makedirs(os.path.join(dest, rel_root), exist_ok=True)
+        for f in files:
+            rel = os.path.join(rel_root, f).lstrip("/")
+            if SECRET_NAMES.search(rel) or f.endswith((".apk", ".aab", ".pyc")):
+                left_out.append(rel)
+                continue
+            a, b = os.path.join(src, rel), os.path.join(dest, rel)
+            if os.path.islink(a):
+                os.symlink(os.readlink(a), b)
+            else:
+                shutil.copy2(a, b)
+    return left_out
+
+
+def scan_public(dest):
+    """Raises if a file holds one of this server's secrets or is too big for GitHub."""
+    secrets = known_secrets()
+    for root, dirs, files in os.walk(dest):
+        if ".git" in dirs:
+            dirs.remove(".git")
+        for f in files:
+            p = os.path.join(root, f)
+            if os.path.islink(p):
+                continue
+            size = os.path.getsize(p)
+            rel = os.path.relpath(p, dest)
+            if size > 95 * 1048576:
+                raise RuntimeError(f"файл больше 95 МБ, GitHub его не примет: {rel}")
+            if size > 20 * 1048576:
+                continue  # big binaries (prebuilt libraries) can't be text secrets worth scanning slowly
+            data = open(p, "rb").read()
+            for s in secrets:
+                if s in data:
+                    raise RuntimeError(f"в файле {rel} найден секрет (ключ API или токен) — публикация отменена")
+
+
+def app_version(src):
+    try:
+        for line in open(os.path.join(src, "gradle.properties")):
+            if line.startswith("APP_VERSION_NAME="):
+                return line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return "dev"
+
+
+def release_notes(src):
+    try:
+        text = open(os.path.join(src, "CHANGES.md"), encoding="utf-8").read()
+        parts = re.split(r"\n(?=## )", text)
+        notes = parts[1] if len(parts) > 1 else ""
+    except OSError:
+        notes = ""
+    return (notes.strip() + "\n\n" if notes else "") + \
+        "Скачивайте VibeGram только из Releases этого репозитория или из канала https://t.me/vibe_grammm."
+
+
+class TokenProblem(RuntimeError):
+    pass
+
+
+def ask_token(reason=""):
+    with state_lock:
+        state["await_token"] = True
+    send((reason + "\n\n" if reason else "") +
+         "🔑 Пришли токен GitHub одним сообщением — я сразу удалю его из чата и сохраню только на сервере.\n"
+         "Нужен classic-токен с галочкой repo (или public_repo).\n"
+         "/github off — не выкладывать на GitHub.")
+
+
+def publish_or_wait(src, apks):
+    """Publishes now, or keeps this build and asks for the token: it is published as soon as the token comes."""
+    if cfg.get("github_disabled"):
+        return
+    if cfg.get("github_token"):
+        try:
+            publish_github(src, apks)
+            return
+        except TokenProblem as e:
+            reason = f"⚠️ {e}"
+        except Exception as e:
+            log(traceback.format_exc())
+            send(f"⚠️ GitHub не обновлён: {e}")
+            return
+    else:
+        reason = "ℹ️ Токен GitHub ещё не задан, поэтому эту сборку пока не выложил."
+    keep_pending(src, apks)
+    ask_token(reason)
+
+
+def keep_pending(src, apks):
+    shutil.rmtree(PENDING_DIR, ignore_errors=True)
+    os.makedirs(os.path.join(PENDING_DIR, "apk"))
+    shutil.copytree(src, os.path.join(PENDING_DIR, "src"), symlinks=True)
+    for a in apks:
+        shutil.copy2(a, os.path.join(PENDING_DIR, "apk", os.path.basename(a)))
+
+
+def publish_pending():
+    src = os.path.join(PENDING_DIR, "src")
+    if not os.path.isdir(src):
+        return
+    apks = sorted(os.path.join(PENDING_DIR, "apk", f) for f in os.listdir(os.path.join(PENDING_DIR, "apk")))
+    try:
+        publish_github(src, apks)
+        shutil.rmtree(PENDING_DIR, ignore_errors=True)
+    except TokenProblem as e:
+        ask_token(f"⚠️ {e}")
+    except Exception as e:
+        log(traceback.format_exc())
+        send(f"⚠️ GitHub не обновлён: {e}\nСборка сохранена, пришли архив ещё раз или /github, чтобы повторить.")
+
+
+def publish_github(src, apks):
+    if not shutil.which("git"):
+        raise RuntimeError("на сервере нет git: apt install git")
+    note = send("📤 Обновляю GitHub…")
+    code, me = gh("GET", "/user")
+    if code != 200:
+        edit(note, "📤 GitHub: токен не подошёл.")
+        raise TokenProblem(f"Токен GitHub не подходит (HTTP {code}) — возможно, он отозван или истёк.")
+    login = me["login"]
+    name = cfg.get("github_repo") or "VibeGram"
+    full = f"{login}/{name}"
+
+    code, info = gh("GET", f"/repos/{full}")
+    if code == 404:
+        code, info = gh("POST", "/user/repos", {
+            "name": name, "private": False, "has_wiki": False,
+            "description": "VibeGram — неофициальный клиент Telegram для Android на основе exteraGram",
+            "homepage": "https://t.me/vibe_grammm"})
+        if code not in (200, 201):
+            raise RuntimeError(f"не удалось создать репозиторий: {info.get('message', code)}")
+        gh("PUT", f"/repos/{full}/topics", {"names": ["telegram", "android", "telegram-client", "exteragram"]})
+        edit(note, f"📤 Создал репозиторий {full}, выкладываю…")
+    elif code != 200:
+        raise RuntimeError(f"репозиторий {full}: HTTP {code}")
+    branch = info.get("default_branch") or "main"
+    url = f"https://github.com/{full}.git"
+
+    # a local clone kept between builds; started fresh if it belongs to another repo
+    if os.path.isdir(os.path.join(PUBLIC_DIR, ".git")):
+        if git("remote", "get-url", "origin", check=False) != url:
+            shutil.rmtree(PUBLIC_DIR)
+    if not os.path.isdir(os.path.join(PUBLIC_DIR, ".git")):
+        os.makedirs(PUBLIC_DIR, exist_ok=True)
+        git("init", "-q", "-b", branch)
+        git("remote", "add", "origin", url)
+        if git("ls-remote", "--heads", "origin", branch):
+            git("fetch", "-q", "--depth", "1", "origin", branch)
+            git("reset", "-q", "--soft", "FETCH_HEAD")
+    else:
+        git("fetch", "-q", "--depth", "1", "origin", branch, check=False)
+        if git("rev-parse", "-q", "--verify", "FETCH_HEAD", check=False):
+            git("reset", "-q", "--soft", "FETCH_HEAD")
+
+    left_out = copy_public(src, PUBLIC_DIR)
+    scan_public(PUBLIC_DIR)
+    git("config", "user.name", me.get("name") or login)
+    git("config", "user.email", f"{me['id']}+{login}@users.noreply.github.com")
+    git("add", "-A")
+    version = app_version(src)
+    changed = bool(git("status", "--porcelain"))
+    if changed:
+        git("commit", "-q", "-m", f"VibeGram {version} — {time.strftime('%Y-%m-%d %H:%M')}")
+        git("push", "-q", "origin", f"HEAD:{branch}")
+    commit = git("rev-parse", "--short", "HEAD", check=False)
+
+    # release with the APK: v1.1.3, then v1.1.3-2, -3… for later builds of the same version
+    tag = "v" + version
+    n = 1
+    while gh("GET", f"/repos/{full}/releases/tags/{tag}")[0] == 200:
+        n += 1
+        tag = f"v{version}-{n}"
+    code, rel = gh("POST", f"/repos/{full}/releases", {
+        "tag_name": tag, "target_commitish": branch, "name": f"VibeGram {tag[1:]}",
+        "body": release_notes(src), "prerelease": False})
+    if code not in (200, 201):
+        raise RuntimeError(f"релиз не создан: {rel.get('message', code)}")
+    upload = rel["upload_url"].split("{")[0]
+    for a in apks:
+        with open(a, "rb") as f:
+            data = f.read()
+        code, _ = gh("POST", "", raw=data, content_type="application/vnd.android.package-archive",
+                     url=upload + "?name=" + urllib.parse.quote(os.path.basename(a)))
+        if code not in (200, 201):
+            raise RuntimeError(f"APK не загрузился в релиз (HTTP {code})")
+    extra = f"\nНе выложены (секретные): {', '.join(left_out[:5])}" if left_out else ""
+    edit(note, f"📤 GitHub обновлён: https://github.com/{full}\n"
+               f"{'Коммит ' + commit if changed else 'Исходники без изменений'}, релиз {tag} с APK.{extra}")
+    send(f"🆕 Вышла версия VibeGram {version}\n"
+         f"Релиз: https://github.com/{full}/releases/tag/{urllib.parse.quote(tag)}\n"
+         f"Скачать последнюю: https://github.com/{full}/releases/latest")
+
+
+def self_update():
+    """A newer bot.py arrived with the sources: install it and let systemd restart the bot (after the build)."""
+    try:
+        new = os.path.join(cfg["repo"], "Tools", "buildbot", "bot.py")
+        cur = os.path.abspath(__file__)
+        if os.path.isfile(new) and open(new, "rb").read() != open(cur, "rb").read():
+            compile(open(new, encoding="utf-8").read(), new, "exec")  # never install a broken bot
+            shutil.copyfile(new, cur)
+            send("🔄 Бот обновился и перезапускается.")
+            threading.Timer(2.0, lambda: os._exit(0)).start()
+    except Exception as e:
+        log("self-update skipped:", e)
+
+
+def save_config():
+    old = os.umask(0o077)
+    try:
+        with open(CONFIG_PATH, "w") as f:
+            json.dump(cfg, f, indent=1)
+    finally:
+        os.umask(old)
+
+
 def start_build(zip_path, name):
     threading.Thread(target=run_build, args=(zip_path, name), daemon=True).start()
 
@@ -358,7 +651,8 @@ def start_build(zip_path, name):
 
 HELP = ("Пришли мне .zip с исходниками VibeGram — я обновлю их на сервере, соберу APK и пришлю сюда.\n"
         "Если сборка упадёт — пришлю ошибку и полный лог.\n\n"
-        "/status — что сейчас происходит\n/log — текущий лог файлом\n/cancel — остановить сборку")
+        "/status — что сейчас происходит\n/log — текущий лог файлом\n/cancel — остановить сборку\n"
+        "/github <токен> — выкладывать исходники и APK на GitHub после сборки")
 
 
 def fetch_document(doc):
@@ -412,6 +706,53 @@ def on_message(msg):
             edit(note, f"Скачал {name}.")
             start_build(path, name)
         return
+    with state_lock:
+        awaiting = state["await_token"]
+    if awaiting and text and not text.startswith("/"):
+        text = "/github " + text  # the token sent on its own, as asked
+    if text.startswith("/github"):
+        token = text[len("/github"):].strip()
+        try:  # the token must not stay in the chat
+            call("deleteMessage", chat_id=cfg["owner"], message_id=msg["message_id"])
+        except Exception:
+            pass
+        if not token:
+            if os.path.isdir(os.path.join(PENDING_DIR, "src")) and cfg.get("github_token"):
+                send("Повторяю выкладку последней сборки…")
+                threading.Thread(target=publish_pending, daemon=True).start()
+                return
+            ask_token()
+            return
+        if token == "off":
+            cfg.pop("github_token", None)
+            cfg["github_disabled"] = True
+            save_config()
+            shutil.rmtree(PENDING_DIR, ignore_errors=True)
+            with state_lock:
+                state["await_token"] = False
+            send("GitHub отключён: исходники больше не выкладываю. Включить — /github <токен>.")
+            return
+        old = cfg.get("github_token")
+        cfg["github_token"] = token
+        code, me = gh("GET", "/user")
+        if code != 200:
+            if old:
+                cfg["github_token"] = old
+            else:
+                cfg.pop("github_token", None)
+            send(f"❌ Токен не подошёл (HTTP {code}). Нужен classic-токен с галочкой repo. Пришли другой.")
+            return
+        cfg.pop("github_disabled", None)
+        save_config()
+        with state_lock:
+            state["await_token"] = False
+        send(f"✅ GitHub подключён: {me['login']}. После каждой удачной сборки выложу исходники в "
+             f"github.com/{me['login']}/{cfg.get('github_repo') or 'VibeGram'} и сделаю релиз с APK. "
+             "Ключи API, ключ подписи и токены туда не попадают.")
+        if os.path.isdir(os.path.join(PENDING_DIR, "src")):
+            send("Выкладываю сборку, которая ждала токен…")
+            threading.Thread(target=publish_pending, daemon=True).start()
+        return
     if text.startswith("/status"):
         with state_lock:
             if state["running"]:
@@ -462,6 +803,8 @@ def main():
     except Exception:
         pass
     send("🤖 Бот сборки на связи. Пришли .zip с исходниками.")
+    if not cfg.get("github_token") and not cfg.get("github_disabled"):
+        ask_token("После каждой сборки я выкладываю исходники и APK на GitHub и пишу сюда версию.")
     offset = None
     while True:
         try:

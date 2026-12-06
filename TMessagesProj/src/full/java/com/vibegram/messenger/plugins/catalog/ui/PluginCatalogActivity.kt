@@ -489,7 +489,7 @@ class PluginCatalogActivity(private val repositoryId: Long) : BasePreferencesAct
                         if (fragmentView == null || error == null) {
                             return@runOnUIThread
                         }
-                        BulletinFactory.of(this).createSimpleBulletin(R.raw.error, error).show()
+                        BulletinFactory.of(this).createSimpleBulletin(R.raw.error, com.vibegram.messenger.plugins.utils.PluginErrorText.summarize(error)).show()
                     }
                 }
             }

@@ -415,7 +415,7 @@ class PluginCell(context: Context) : FrameLayout(context),
 
     private fun bindErrorState() {
         val plugin = plugin ?: return
-        descriptionView.text = plugin.getError()?.localizedMessage
+        descriptionView.text = com.vibegram.messenger.plugins.utils.PluginErrorText.summarize(AppUtils.stackTraceToString(plugin.getError()))
         descriptionView.setTextColor(Theme.getColor(Theme.key_text_RedRegular))
         descriptionView.typeface =
             AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_MONO)

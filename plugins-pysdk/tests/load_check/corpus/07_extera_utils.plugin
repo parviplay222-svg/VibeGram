@@ -1,0 +1,16 @@
+__id__ = "extera_utils_user"
+__name__ = "Uses extera_utils"
+__version__ = "1.0"
+__min_version__ = "11.12.1"
+
+from base_plugin import BasePlugin
+from extera_utils.classes import java_subclass, Base
+from markdown_utils import parse_markdown
+from client_utils import run_on_queue, send_message
+
+
+class UtilsPlugin(BasePlugin):
+    def on_plugin_load(self):
+        parsed = parse_markdown("**bold** and `code`")
+        assert parsed.text == "bold and code", parsed.text
+        run_on_queue(lambda: None)

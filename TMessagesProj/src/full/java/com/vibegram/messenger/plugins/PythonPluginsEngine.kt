@@ -1408,7 +1408,7 @@ class PythonPluginsEngine : PluginsController.PluginsEngine {
                 // Plugins written for exteraGram state its versions (12.x, 13.x…); VibeGram counts its own (1.x).
                 // Those numbers cannot be compared, so such a requirement is not a reason to refuse the plugin.
                 val foreignScheme = versionMajor(targetVersion) >= 10 && versionMajor(BuildVars.BUILD_VERSION_STRING) < 10
-                if (foreignScheme) {
+                if (foreignScheme || operator.startsWith("<")) {
                     FileLog.d("plugin $id targets app version $appVersion of another client, installing anyway")
                 } else if (!AppUtils.compareVersions(
                         operator,
@@ -1441,11 +1441,15 @@ class PythonPluginsEngine : PluginsController.PluginsEngine {
                         null,
                         "Invalid sdkVersion: $sdkVersion"
                     )
-                if (!AppUtils.compareVersions(operator, SDK_VERSION, targetVersion)) {
-                    return PluginsController.PluginValidationResult(
-                        null,
-                        "Plugin requires sdk version $sdkVersion, but current is $SDK_VERSION"
-                    )
+                // Plugins made for a newer exteraGram SDK usually work with this one too: install them and let a real
+                // incompatibility show up as a load error, instead of refusing them outright.
+                val sdkOk = try {
+                    SDK_VERSION == null || AppUtils.compareVersions(operator, SDK_VERSION, targetVersion)
+                } catch (e: Exception) {
+                    true
+                }
+                if (!sdkOk) {
+                    FileLog.w("plugin $id asks for sdk version $sdkVersion, current is $SDK_VERSION: installing anyway")
                 }
             }
 

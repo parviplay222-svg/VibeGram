@@ -24,7 +24,6 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
-import org.telegram.ui.Components.ColoredImageSpan;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -273,16 +272,102 @@ public final class DeletedMessages {
         }
     }
 
-    /** The trash-can mark shown before the time of a deleted message. */
+    /** The mark shown before the time of a deleted message: a small red pill with a trash can and «удалено». */
     public static CharSequence icon() {
-        if (icon == null) {
-            SpannableStringBuilder sb = new SpannableStringBuilder("‍");
-            ColoredImageSpan span = new ColoredImageSpan(R.drawable.msg_delete);
-            span.setSize(AndroidUtilities.dp(13));
-            span.setTranslateY(AndroidUtilities.dp(1));
-            sb.setSpan(span, 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (icon == null || iconLocale != org.telegram.messenger.LocaleController.getInstance().getCurrentLocale()) {
+            SpannableStringBuilder sb = new SpannableStringBuilder("\u200d");
+            sb.setSpan(new DeletedPillSpan(), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             icon = sb;
+            iconLocale = org.telegram.messenger.LocaleController.getInstance().getCurrentLocale();
         }
         return icon;
+    }
+
+    private static java.util.Locale iconLocale;
+
+    /**
+     * Over the bubble of a deleted message, under its content: a faint red tint and a dashed red outline, so the
+     * message stays fully readable but plainly marked as deleted.
+     */
+    public static void drawBubbleMark(android.graphics.Canvas canvas, android.graphics.Rect bounds, float alpha) {
+        if (bounds == null || bounds.isEmpty() || alpha <= 0f) {
+            return;
+        }
+        if (markFill == null) {
+            markFill = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            markStroke = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            markStroke.setStyle(android.graphics.Paint.Style.STROKE);
+            markStroke.setStrokeWidth(AndroidUtilities.dp(1.5f));
+            markStroke.setPathEffect(new android.graphics.DashPathEffect(new float[]{AndroidUtilities.dp(6), AndroidUtilities.dp(4)}, 0));
+            markRect = new android.graphics.RectF();
+        }
+        markFill.setColor(MARK_RED);
+        markFill.setAlpha((int) (22 * alpha));
+        markStroke.setColor(MARK_RED);
+        markStroke.setAlpha((int) (200 * alpha));
+        float inset = AndroidUtilities.dp(0.75f);
+        markRect.set(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset);
+        float r = AndroidUtilities.dp(Math.max(6, org.telegram.messenger.SharedConfig.bubbleRadius));
+        canvas.drawRoundRect(markRect, r, r, markFill);
+        canvas.drawRoundRect(markRect, r, r, markStroke);
+    }
+
+    private static final int MARK_RED = 0xFFE5484D;
+    private static android.graphics.Paint markFill, markStroke;
+    private static android.graphics.RectF markRect;
+
+    /** «🗑 удалено» in white on a red pill, sized to sit on the time line of any bubble, in any theme. */
+    private static final class DeletedPillSpan extends android.text.style.ReplacementSpan {
+        private final android.text.TextPaint textPaint = new android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint bg = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF rect = new android.graphics.RectF();
+        private final String label = org.telegram.messenger.LocaleController.getString(R.string.VgDeletedMark);
+        private android.graphics.drawable.Drawable trash;
+
+        DeletedPillSpan() {
+            textPaint.setTextSize(AndroidUtilities.dp(10.5f));
+            textPaint.setTypeface(AndroidUtilities.bold());
+            textPaint.setColor(0xFFFFFFFF);
+            bg.setColor(MARK_RED);
+        }
+
+        private int iconSize() {
+            return AndroidUtilities.dp(11);
+        }
+
+        @Override
+        public int getSize(android.graphics.Paint paint, CharSequence text, int start, int end, android.graphics.Paint.FontMetricsInt fm) {
+            return (int) Math.ceil(AndroidUtilities.dp(6) + iconSize() + AndroidUtilities.dp(3) + textPaint.measureText(label) + AndroidUtilities.dp(7));
+        }
+
+        @Override
+        public void draw(android.graphics.Canvas canvas, CharSequence text, int start, int end, float x, int top, int y, int bottom, android.graphics.Paint paint) {
+            float h = AndroidUtilities.dp(15);
+            // centred on the time text: its x-height middle is about 0.35 of the text size above the baseline
+            float cy = y - paint.getTextSize() * 0.35f;
+            float w = getSize(paint, text, start, end, null);
+            int alpha = paint.getAlpha();
+            rect.set(x, cy - h / 2f, x + w - AndroidUtilities.dp(1), cy + h / 2f);
+            bg.setAlpha(alpha);
+            canvas.drawRoundRect(rect, h / 2f, h / 2f, bg);
+            if (trash == null) {
+                trash = androidx.core.content.ContextCompat.getDrawable(ApplicationLoader.applicationContext, R.drawable.msg_delete);
+                if (trash != null) {
+                    trash = trash.mutate();
+                    trash.setColorFilter(new android.graphics.PorterDuffColorFilter(0xFFFFFFFF, android.graphics.PorterDuff.Mode.SRC_IN));
+                }
+            }
+            int s = iconSize();
+            float ix = x + AndroidUtilities.dp(6);
+            if (trash != null) {
+                trash.setAlpha(alpha);
+                trash.setBounds((int) ix, (int) (cy - s / 2f), (int) ix + s, (int) (cy + s / 2f));
+                trash.draw(canvas);
+            }
+            textPaint.setAlpha(alpha);
+            android.graphics.Paint.FontMetrics fmx = textPaint.getFontMetrics();
+            float baseline = cy - (fmx.ascent + fmx.descent) / 2f;
+            canvas.drawText(label, ix + s + AndroidUtilities.dp(3), baseline, textPaint);
+        }
     }
 }

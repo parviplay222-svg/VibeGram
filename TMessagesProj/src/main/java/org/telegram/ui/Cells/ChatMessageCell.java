@@ -16740,6 +16740,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             currentTimeString = SpannableStringBuilder.valueOf(repeatString);
         }
         timeTextWidth = timeWidth = (int) Math.ceil(Theme.chat_timePaint.measureText(currentTimeString, 0, currentTimeString == null ? 0 : currentTimeString.length()));
+        if (currentTimeString != null && com.vibegram.messenger.deleted.DeletedMessages.isDeleted(currentMessageObject)) {
+            // the «deleted» pill is a span: Paint.measureText does not count it, a layout does
+            timeTextWidth = timeWidth = (int) Math.ceil(android.text.Layout.getDesiredWidth(currentTimeString, Theme.chat_timePaint));
+        }
         if (additionalDrawableWidth != 0) {
             timeTextWidth = timeWidth += additionalDrawableWidth;
         }
@@ -19653,6 +19657,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     }
                 }
             }
+        }
+        // VibeGram: a deleted message keeps its bubble, with a faint red tint and a dashed red outline
+        if (drawBackground && currentBackgroundDrawable != null && currentPosition == null
+                && com.vibegram.messenger.deleted.DeletedMessages.isDeleted(currentMessageObject)) {
+            com.vibegram.messenger.deleted.DeletedMessages.drawBubbleMark(canvas, currentBackgroundDrawable.getBounds(),
+                    fromParent ? alphaInternal * getAlpha() : alphaInternal);
         }
         if (currentMessageObject != null && currentMessageObject.isRoundVideo()) {
             currentBackgroundDrawable.setRoundingRadius(0);

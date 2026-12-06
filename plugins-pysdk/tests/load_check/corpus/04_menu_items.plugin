@@ -1,0 +1,22 @@
+__id__ = "menu_items"
+__name__ = "Menu items"
+__version__ = "0.9"
+__app_version__ = "12.0.0"
+
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from android_utils import run_on_ui_thread, copy_to_clipboard
+from client_utils import get_last_fragment
+
+
+class MenuPlugin(BasePlugin):
+    def on_plugin_load(self):
+        self.add_menu_item(MenuItemData(
+            menu_type=MenuItemType.MESSAGE_CONTEXT_MENU,
+            text="Copy ID",
+            icon="msg_copy",
+            on_click=self._copy,
+        ))
+        self.add_menu_item(MenuItemData(menu_type=MenuItemType.DRAWER_MENU, text="Hello", on_click=lambda ctx: None))
+
+    def _copy(self, context):
+        copy_to_clipboard(str(context.get("message")))

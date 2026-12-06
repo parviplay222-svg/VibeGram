@@ -315,7 +315,7 @@ class PluginsActivity : BasePreferencesActivity(), NotificationCenter.Notificati
                                 listView.adapter.update(true)
                                 if (error != null) {
                                     BulletinFactory.of(this@PluginsActivity)
-                                        .createSimpleBulletin(R.raw.error, error).show()
+                                        .createSimpleBulletin(R.raw.error, com.vibegram.messenger.plugins.utils.PluginErrorText.summarize(error)).show()
                                 }
                             }
                         }
