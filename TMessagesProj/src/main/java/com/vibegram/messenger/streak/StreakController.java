@@ -308,6 +308,50 @@ public final class StreakController implements NotificationCenter.NotificationCe
         return info != null && info.count >= MIN_VISIBLE && isStreakDialog(dialogId) ? info.count : 0;
     }
 
+    /**
+     * The longest run of days in a row when both wrote, counting only days in [fromDay, toDay] (see {@link #dayOf}),
+     * over all chats with people: {dialogId, days}, or null while the data is still being read. UI thread.
+     */
+    public long[] bestRunBetween(int fromDay, int toDay) {
+        if (!isEnabled()) {
+            return new long[]{0, 0};
+        }
+        synchronized (lock) {
+            if (days == null) {
+                requestLoad();
+                return null;
+            }
+            long bestDialog = 0;
+            int best = 0;
+            for (java.util.Map.Entry<Long, SparseIntArray> entry : days.entrySet()) {
+                long dialogId = entry.getKey();
+                SparseIntArray map = entry.getValue();
+                if (map == null || !isStreakDialog(dialogId)) {
+                    continue;
+                }
+                int run = 0, lastBoth = Integer.MIN_VALUE;
+                for (int i = 0; i < map.size(); i++) { // keys of a SparseIntArray are in ascending order
+                    int day = map.keyAt(i);
+                    if (day < fromDay || day > toDay) {
+                        continue;
+                    }
+                    if ((map.valueAt(i) & BOTH) != BOTH) {
+                        lastBoth = Integer.MIN_VALUE;
+                        run = 0;
+                        continue;
+                    }
+                    run = lastBoth != Integer.MIN_VALUE && day == lastBoth + 1 ? run + 1 : 1;
+                    lastBoth = day;
+                    if (run > best) {
+                        best = run;
+                        bestDialog = dialogId;
+                    }
+                }
+            }
+            return new long[]{bestDialog, best};
+        }
+    }
+
     private int secondsLeft() {
         int t = now() + MSK_OFFSET;
         return 86400 - (int) Math.floorMod((long) t, 86400L);

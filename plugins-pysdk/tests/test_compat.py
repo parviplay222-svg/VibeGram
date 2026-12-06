@@ -28,6 +28,17 @@ class CompatNamesTest(unittest.TestCase):
         self.assertEqual(compat.translate_module("com.exteragram.hook"), "com.exteragram.hook")
         self.assertEqual(compat.translate_module("org.telegram.messenger"), "org.telegram.messenger")
 
+    def test_moved_class(self):
+        self.assertEqual(compat.translate_class_names("com.exteragram.messenger.utils.chats.MainMenuHelper$MenuItemInfo"),
+                         ["com.vibegram.messenger.drawer.MainMenuHelper$MenuItemInfo"])
+
+    def test_class_names_any_extera_prefix(self):
+        self.assertEqual(compat.translate_class_names("com.exteragram.messenger.utils.ExteraLinkHelper"),
+                         ["com.vibegram.messenger.utils.ExteraLinkHelper", "com.vibegram.messenger.utils.VibeLinkHelper"])
+        self.assertEqual(compat.translate_class_names("com.exteragram.messenger.ExteraConfig$Mode"),
+                         ["com.vibegram.messenger.VibeConfig$Mode", "com.vibegram.messenger.ExteraConfig$Mode"])
+        self.assertEqual(compat.translate_class_names("com.exteragram.hook.Hook"), ["com.exteragram.hook.Hook"])
+
     def test_class_names(self):
         self.assertEqual(compat.translate_class_name("com.exteragram.messenger.ExteraConfig"), "com.vibegram.messenger.VibeConfig")
         self.assertEqual(compat.translate_class_name("com.exteragram.messenger.plugins.PluginsController$PluginsEngine"),
@@ -60,7 +71,55 @@ class CompatImportTest(unittest.TestCase):
         ns = {}
         exec("from com.exteragram.messenger import ExteraConfig, VibeServices", ns)
         self.assertEqual(ns["ExteraConfig"], "<com.vibegram.messenger.VibeConfig>")
-        self.assertEqual(self.seen[-1], ("com.vibegram.messenger", ("VibeConfig", "VibeServices")))
+        self.assertEqual(ns["VibeServices"], "<com.vibegram.messenger.VibeServices>")
+        self.assertIn(("com.vibegram.messenger", ("VibeConfig",)), self.seen)
+        self.assertIn(("com.vibegram.messenger", ("VibeServices",)), self.seen)
+
+    def test_any_extera_class_falls_back_to_vibe_name(self):
+        # a class missing under its exteraGram name is looked up with the Vibe prefix
+        def only_vibe(name, globals=None, locals=None, fromlist=(), level=0):
+            if name.startswith("com.vibegram"):
+                module = types.ModuleType(name)
+                for n in fromlist or ():
+                    if n.startswith("Extera"):
+                        raise ImportError(n)
+                    setattr(module, n, f"<{name}.{n}>")
+                return module
+            return self.saved(name, globals, locals, fromlist, level)
+        compat.uninstall()
+        builtins.__import__ = only_vibe
+        compat.install()
+        ns = {}
+        exec("from com.exteragram.messenger.utils import ExteraLinkHelper", ns)
+        self.assertEqual(ns["ExteraLinkHelper"], "<com.vibegram.messenger.utils.VibeLinkHelper>")
+
+    def test_unrenamed_extera_name_kept_when_it_exists(self):
+        ns = {}
+        exec("from com.exteragram.messenger.utils import ExteraSomething", ns)
+        self.assertEqual(ns["ExteraSomething"], "<com.vibegram.messenger.utils.ExteraSomething>")
+
+    def test_missing_class_names_the_plugin_import(self):
+        def nothing(name, globals=None, locals=None, fromlist=(), level=0):
+            if name.startswith("com.vibegram"):
+                raise ImportError(name)
+            return self.saved(name, globals, locals, fromlist, level)
+        compat.uninstall()
+        builtins.__import__ = nothing
+        compat.install()
+        with self.assertRaises(ImportError) as ctx:
+            exec("from com.exteragram.messenger import NoSuchThing", {})
+        self.assertIn("com.exteragram.messenger", str(ctx.exception))
+        self.assertIn("NoSuchThing", str(ctx.exception))
+
+    def test_moved_class_import(self):
+        ns = {}
+        exec("from com.exteragram.messenger.utils.chats import MainMenuHelper", ns)
+        self.assertEqual(ns["MainMenuHelper"], "<com.vibegram.messenger.drawer.MainMenuHelper>")
+
+    def test_other_imports_untouched(self):
+        ns = {}
+        exec("import json\nfrom os import path", ns)
+        self.assertTrue(hasattr(ns["json"], "dumps"))
 
     def test_sub_package(self):
         ns = {}

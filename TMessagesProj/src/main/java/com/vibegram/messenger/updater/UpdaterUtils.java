@@ -252,14 +252,22 @@ public class UpdaterUtils {
     }
 
     private static void handleInstallError(Activity context, File apk, IOException e) {
+        // called from the install thread: dialogs and activities only on the UI thread
         AndroidUtilities.runOnUIThread(() -> {
             if (dialog != null) {
                 dialog.dismiss();
                 dialog = null;
             }
+            if (context.isFinishing()) {
+                return;
+            }
+            try {
+                AlertsCreator.createSimpleAlert(context, LocaleController.getString(R.string.ErrorOccurred) + "\n" + e.getLocalizedMessage()).show();
+                AndroidUtilities.openForView(apk, "install.apk", "application/vnd.android.package-archive", context, null, false);
+            } catch (Throwable t) {
+                FileLog.e(t);
+            }
         });
-        AlertsCreator.createSimpleAlert(context, LocaleController.getString(R.string.ErrorOccurred) + "\n" + e.getLocalizedMessage()).show();
-        AndroidUtilities.openForView(apk, "install.apk", "application/vnd.android.package-archive", context, null, false);
     }
 
     private static void transfer(InputStream in, OutputStream out) throws IOException {
@@ -311,6 +319,15 @@ public class UpdaterUtils {
             switch (status) {
                 case PackageInstaller.STATUS_PENDING_USER_ACTION:
                     intent = IntentCompat.getParcelableExtra(i, Intent.EXTRA_INTENT, Intent.class);
+                    if (waitedOut && intent != null) {
+                        // the installer answered after waitIntent() gave up: open the confirmation from here
+                        try {
+                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            context.startActivity(intent);
+                        } catch (Throwable t) {
+                            FileLog.e(t);
+                        }
+                    }
                     break;
                 case PackageInstaller.STATUS_FAILURE:
                 case PackageInstaller.STATUS_FAILURE_BLOCKED:
@@ -342,10 +359,15 @@ public class UpdaterUtils {
             }
         }
 
+        private volatile boolean waitedOut;
+
         public Intent waitIntent() {
             try {
-                latch.await(5, TimeUnit.SECONDS);
+                if (!latch.await(15, TimeUnit.SECONDS)) {
+                    waitedOut = true;
+                }
             } catch (Exception ignored) {
+                waitedOut = true;
             }
             return intent;
         }

@@ -33,7 +33,6 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
-import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
@@ -55,7 +54,6 @@ public class MessageStatsSheet extends BottomSheet {
 
     private static final TimeZone MSK = TimeZone.getTimeZone("Europe/Moscow");
     private static final int CHART_DAYS = 14;
-    private static final int GAP_MS = 150; // between requests, so Telegram does not slow us down
 
     private final int account;
     private final long dialogId;
@@ -327,131 +325,20 @@ public class MessageStatsSheet extends BottomSheet {
     }
 
     // ------------------------------------------------------------------ counting
+    // All requests go through HistoryCounter: positions of dates are asked in parallel (not one after another with
+    // pauses as before), counts of finished days are remembered, and a short FLOOD_WAIT is waited out once.
 
-    private interface Count {
-        void done(int n); // -1 when it could not be found out
+    private void rangeTotal(int from, int to, HistoryCounter.Result callback) {
+        HistoryCounter.count(account, dialogId, from, to, callback);
     }
 
-    private static final int PAGE = 100, MAX_PAGES = 40;
-
-    /**
-     * How many messages of this chat are newer than {@code date} (sent at it or later). Telegram tells it directly:
-     * the history asked from a date says where its first message stands from the newest one (offset_id_offset).
-     * A search limited to dates does not work for this: with no text Telegram ignores the dates and counts everything.
-     */
-    private void newerThan(int date, Count callback) {
-        TLRPC.InputPeer peer = MessagesController.getInstance(account).getInputPeer(dialogId);
-        if (peer == null) {
-            callback.done(-1);
-            return;
-        }
-        TLRPC.TL_messages_getHistory req = new TLRPC.TL_messages_getHistory();
-        req.peer = peer;
-        req.offset_date = date;
-        req.limit = 1;
-        ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (!(response instanceof TLRPC.messages_Messages) || response instanceof TLRPC.TL_messages_messagesNotModified) {
-                callback.done(-1);
-                return;
-            }
-            TLRPC.messages_Messages res = (TLRPC.messages_Messages) response;
-            if (res instanceof TLRPC.TL_messages_messages) {
-                callback.done(-1); // a tiny chat: no position given, counted by pages instead
-            } else if ((res.flags & 4) != 0) {
-                callback.done(Math.max(0, res.offset_id_offset));
-            } else if (res.messages.isEmpty()) {
-                callback.done(Math.max(0, res.count)); // nothing older: every message is newer
-            } else {
-                callback.done(-1);
-            }
-        }));
-    }
-
-    /** The messages sent in [from, to): the difference of two positions, two quick requests. */
-    private void rangeTotal(int from, int to, Count callback) {
-        newerThan(to, newerThanTo -> {
-            if (destroyed) {
-                return;
-            }
-            AndroidUtilities.runOnUIThread(() -> newerThan(from, newerThanFrom -> {
-                if (newerThanTo < 0 || newerThanFrom < 0) {
-                    countPages(from, to, (total, mine, capped) -> callback.done(capped ? -1 : total));
-                } else {
-                    callback.done(Math.max(0, newerThanFrom - newerThanTo));
-                }
-            }), GAP_MS);
-        });
-    }
-
-    private interface Pages {
-        void done(int total, int mine, boolean capped); // total -1 on error
-    }
-
-    /** Reads the messages of [from, to) page by page (up to MAX_PAGES) and counts them and the ones sent by me. */
-    private void countPages(int from, int to, Pages callback) {
-        TLRPC.InputPeer peer = MessagesController.getInstance(account).getInputPeer(dialogId);
-        if (peer == null) {
-            callback.done(-1, 0, false);
-            return;
-        }
-        int[] acc = new int[2];
-        countPage(peer, from, to, 0, 0, acc, callback);
-    }
-
-    private void countPage(TLRPC.InputPeer peer, int from, int to, int offsetId, int page, int[] acc, Pages callback) {
-        if (destroyed) {
-            return;
-        }
-        if (page >= MAX_PAGES) {
-            callback.done(acc[0], acc[1], true);
-            return;
-        }
-        TLRPC.TL_messages_getHistory req = new TLRPC.TL_messages_getHistory();
-        req.peer = peer;
-        if (offsetId != 0) {
-            req.offset_id = offsetId;
-        } else {
-            req.offset_date = to;
-        }
-        req.limit = PAGE;
-        ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (!(response instanceof TLRPC.messages_Messages) || response instanceof TLRPC.TL_messages_messagesNotModified) {
-                callback.done(-1, 0, false);
-                return;
-            }
-            ArrayList<TLRPC.Message> list = ((TLRPC.messages_Messages) response).messages;
-            int lastId = 0;
-            boolean reachedStart = list.isEmpty();
-            for (TLRPC.Message m : list) {
-                lastId = m.id;
-                if (m.date >= to) {
-                    continue;
-                }
-                if (m.date < from) {
-                    reachedStart = true;
-                    break;
-                }
-                acc[0]++;
-                if (m.out) {
-                    acc[1]++;
-                }
-            }
-            if (reachedStart || list.size() < PAGE || lastId == 0) {
-                callback.done(acc[0], acc[1], false);
-            } else {
-                final int next = lastId;
-                AndroidUtilities.runOnUIThread(() -> countPage(peer, from, to, next, page + 1, acc, callback), GAP_MS);
-            }
-        }));
-    }
-
-    /** Yours and theirs: counted from the messages themselves; for a very busy period estimated from the newest ones. */
+    /** Yours and theirs: counted from the messages themselves (pages read in parallel); a very busy period is estimated. */
     private void countMine(int gen, int from, int to, int total) {
         if (total == 0) {
             setSplit(0, 0, false);
             return;
         }
-        countPages(from, to, (seen, mine, capped) -> {
+        HistoryCounter.split(account, dialogId, from, to, total, (seen, mine, hours, sample) -> {
             if (gen != generation || destroyed) {
                 return;
             }
@@ -460,7 +347,7 @@ public class MessageStatsSheet extends BottomSheet {
                 peerValue.setText("—");
                 return;
             }
-            if (!capped) {
+            if (!sample && seen >= total) {
                 setSplit(mine, Math.max(0, total - mine), false);
             } else {
                 int estimate = Math.round(total * (mine / (float) seen));
@@ -478,7 +365,7 @@ public class MessageStatsSheet extends BottomSheet {
         peerBar.set(total == 0 ? 0 : other / (float) total);
     }
 
-    /** Bars for the last 14 days: the positions of 15 day starts, newest first, give each day's count. */
+    /** Bars for the last 14 days: all day boundaries are asked at once; finished days come from memory next time. */
     private void loadChart() {
         final int gen = ++chartGeneration;
         final int[] starts = new int[CHART_DAYS];
@@ -486,32 +373,21 @@ public class MessageStatsSheet extends BottomSheet {
             starts[i] = dayStart(CHART_DAYS - 1 - i);
         }
         chart.setDays(starts);
-        newerThan(nextDay(starts[CHART_DAYS - 1]), newest -> {
+        HistoryCounter.days(account, dialogId, starts, nextDay(starts[CHART_DAYS - 1]), dayStart(0), values -> {
             if (destroyed || gen != chartGeneration) {
                 return;
             }
-            if (newest < 0) {
+            boolean failed = false;
+            for (int i = 0; i < values.length; i++) {
+                if (values[i] >= 0) {
+                    chart.setValue(i, values[i]);
+                } else {
+                    failed = true;
+                }
+            }
+            if (failed) {
                 chartHint.setText(LocaleController.getString(R.string.VgStatsError));
-                return;
             }
-            AndroidUtilities.runOnUIThread(() -> loadChartDay(gen, starts, CHART_DAYS - 1, newest), GAP_MS);
-        });
-    }
-
-    private void loadChartDay(int gen, int[] starts, int i, int newerThanEnd) {
-        if (i < 0 || destroyed || gen != chartGeneration) {
-            return;
-        }
-        newerThan(starts[i], newerThanStart -> {
-            if (destroyed || gen != chartGeneration) {
-                return;
-            }
-            if (newerThanStart < 0) {
-                chartHint.setText(LocaleController.getString(R.string.VgStatsError));
-                return; // most likely a flood wait: stop here, what we have is shown
-            }
-            chart.setValue(i, Math.max(0, newerThanStart - newerThanEnd));
-            AndroidUtilities.runOnUIThread(() -> loadChartDay(gen, starts, i - 1, newerThanStart), GAP_MS);
         });
     }
 

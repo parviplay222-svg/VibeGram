@@ -40,7 +40,8 @@ enum class MainMenuItem(val id: Int) {
     BROWSER(101),
     QR(17),
     FEED(106),
-    WALLET(107);
+    WALLET(107),
+    YEAR_REVIEW(108);
 
     companion object {
         @JvmStatic fun getById(id: Int): MainMenuItem? = entries.find { it.id == id }
@@ -86,6 +87,13 @@ internal fun loadMainMenuLayout() {
     val feedId = MainMenuItem.FEED.id
     if (!mainMenuLayout.contains(feedId) && !mainMenuHiddenItems.contains(feedId)) {
         mainMenuLayout.add(feedId)
+        saveMainMenuLayout()
+    }
+
+    // "Итоги года": shown first for everyone who has not hidden it in the menu settings
+    val yearId = MainMenuItem.YEAR_REVIEW.id
+    if (!mainMenuLayout.contains(yearId) && !mainMenuHiddenItems.contains(yearId)) {
+        mainMenuLayout.add(0, yearId)
         saveMainMenuLayout()
     }
 

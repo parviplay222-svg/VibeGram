@@ -53,6 +53,9 @@ apply plugin: 'com.google.firebase.crashlytics'
 apply plugin: 'androidx.baselineprofile'
 
 def isPmBuild = "false"
+// One stamp per build (UTC). It goes into the APK name and into the app (R.string.vibe_build_stamp), so the
+// updater can tell whether a file in the updates channel is newer than the build that is running.
+def vibeBuildStamp = new Date().format('yyyyMMdd-HHmm', TimeZone.getTimeZone('UTC'))
 def abiConfig = [
         armv7: ['armeabi-v7a', 1, 'armeabi-v7a'],
         x86  : ['x86', 2, 'x86'],
@@ -113,6 +116,7 @@ android {
 
         // Google Console: https://console.cloud.google.com/google/maps-apis/credentials
         resValue 'string', 'MAPS_V2_API', localProperties.getProperty("MAPS_V2_API")
+        resValue 'string', 'vibe_build_stamp', vibeBuildStamp
 
         vectorDrawables.generatedDensities = ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi']
         multiDexEnabled = true
@@ -291,7 +295,7 @@ androidComponents {
         }
 
         def buildTypePrefix = apiFlavorName == "beta" ? "beta-" : ""
-        def formattedDate = new Date().format('yyyyMMdd')
+        def formattedDate = vibeBuildStamp
         def abi = abiConfig.containsKey(apiFlavorName) ? abiConfig[apiFlavorName][2] : 'universal'
         def abiVersionCode = abiConfig.containsKey(apiFlavorName) ? abiConfig[apiFlavorName][1] : 9
         def baseVersionCode = android.defaultConfig.versionCode

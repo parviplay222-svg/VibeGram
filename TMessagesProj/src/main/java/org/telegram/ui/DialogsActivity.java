@@ -540,6 +540,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private boolean canShowStoryHint;
     private boolean storyHintShown;
     private FragmentFloatingButton floatingButton3;
+    private com.vibegram.messenger.updater.VibeUpdateFab updateFab;
     private FragmentFloatingButton floatingButtonStories;
     private ButtonWithCounterView addChatsToCommunityButton;
     private ChatActivityFadeView communityBottomFadeView;
@@ -4938,6 +4939,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         floatingButton3 = new FragmentFloatingButton(context, resourceProvider);
         contentView.addView(floatingButton3, FragmentFloatingButton.createDefaultLayoutParams());
+
+        // VibeGram: the update button, opposite the compose button; only in the main chat list
+        if (initialDialogsType == DIALOGS_TYPE_DEFAULT && !onlySelect) {
+            updateFab = new com.vibegram.messenger.updater.VibeUpdateFab(context);
+            contentView.addView(updateFab, com.vibegram.messenger.updater.VibeUpdateFab.createLayoutParams());
+        }
         floatingButton3.setOnClickListener(v -> {
             if (parentLayout != null && parentLayout.isInPreviewMode()) {
                 finishPreviewFragment();
@@ -7348,6 +7355,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onResume() {
         super.onResume();
+        if (updateFab != null) {
+            updateFab.setPaused(false);
+        }
         // VibeGram: streaks of recently active private chats are looked up in the background, once per app start
         final int streakAccount = currentAccount;
         AndroidUtilities.runOnUIThread(() -> com.vibegram.messenger.streak.StreakController.getInstance(streakAccount).warmUp(), 4000);
@@ -7593,6 +7603,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     @Override
     public void onPause() {
         super.onPause();
+        if (updateFab != null) {
+            updateFab.setPaused(true);
+        }
         if (storiesBulletin != null) {
             storiesBulletin.hide();
             storiesBulletin = null;
@@ -9339,6 +9352,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (floatingButton3 != null) {
             floatingButton3.setButtonVisible(isVisible, animated);
         }
+        if (updateFab != null) {
+            updateFab.setAllowed(!(onlySelect || folderId != 0 || communityId != 0 || inPreviewMode || searching || floatingButtonHidden));
+        }
         if (floatingButtonStories != null) {
             boolean storiesVisible = isVisible && !VibeConfig.getHideStories();
             floatingButtonStories.setButtonVisible(storiesVisible, animated);
@@ -9360,6 +9376,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         if (floatingButton3 != null) {
             floatingButton3.setTranslationY(baseTranslationY);
+        }
+        if (updateFab != null) {
+            updateFab.setBaseTranslationY(baseTranslationY);
         }
         if (floatingButtonStories != null) {
             floatingButtonStories.setTranslationY(baseTranslationY - dp(52));

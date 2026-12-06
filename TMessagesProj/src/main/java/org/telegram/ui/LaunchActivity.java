@@ -6331,10 +6331,16 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     }
 
     public void checkAppUpdate(boolean force, Browser.Progress progress) {
-        if ("com.vibegram.messenger".equals(ApplicationLoader.applicationContext.getPackageName())) {
+        // VibeGram: updates come from the VibeGram updates channel, not from Telegram's servers
+        try {
+            com.vibegram.messenger.updater.VibeUpdater.getInstance().check(this, force, progress);
+        } catch (Throwable t) {
+            FileLog.e(t);
             if (progress != null) {
                 progress.end();
             }
+        }
+        if (true) {
             return;
         }
         if (!force) {

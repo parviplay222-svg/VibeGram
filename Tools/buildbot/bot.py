@@ -11,8 +11,14 @@ Bot API only lets a bot download files up to 20 MB, the source zip is bigger.
 Config: /etc/vgbot/config.json
   {"token": "...", "owner": 123, "api": "http://127.0.0.1:8081",
    "repo": "/root/VibeGram", "data_host": "<docker volume path>",
-   "github_token": "<set with /github in the chat>", "github_repo": "VibeGram"}
+   "github_token": "<set with /github in the chat>", "github_repo": "VibeGram",
+   "channel": "@vibegram_app"}
 Only the Python standard library, git and curl are used.
+
+Updates channel: after every successful build the APK is also posted to the channel (default @vibegram_app,
+change with /channel). The app checks that channel each time it is opened and offers the new file. The bot must
+be an admin of the channel with the right to post. Keep the file name as build.sh makes it
+(VibeGram-<version>-...-<yyyyMMdd-HHmm>.apk): the app reads the version and the build time from it.
 
 GitHub: after every successful build the bot publishes the same sources to a public GitHub repository
 (creating it the first time) and makes a release with the APK. The API keys, the signing key and any other
@@ -100,10 +106,11 @@ def edit(message, text):
             log("edit failed:", e)
 
 
-def send_file(path, caption=""):
+def send_file(path, caption="", chat_id=None):
     r = subprocess.run(
         ["curl", "-sS", "--max-time", "3600",
-         "-F", f"chat_id={cfg['owner']}", "-F", f"caption={caption}", "-F", f"document=@{path}",
+         "--form-string", f"chat_id={chat_id or cfg['owner']}", "--form-string", f"caption={caption}",
+         "-F", f"document=@{path}",
          f"{cfg['api']}/bot{cfg['token']}/sendDocument"],
         capture_output=True, text=True)
     try:
@@ -332,6 +339,7 @@ def run_build(zip_path, name):
             for a in apks:
                 mb = os.path.getsize(a) / 1048576
                 send_file(a, f"✅ VibeGram {version} — {os.path.basename(a)} ({mb:.0f} МБ), сборка {took}")
+            post_to_channel(apks)
             publish_or_wait(src, apks)
         else:
             edit(status, f"❌ Сборка упала (код {rc}, {took}). Ошибка ниже, полный лог — файлом.")
@@ -643,6 +651,24 @@ def save_config():
         os.umask(old)
 
 
+def post_to_channel(apks):
+    channel = cfg.get("channel")
+    if not channel or channel == "off":
+        return
+    posted = 0
+    for a in apks:
+        m = re.search(r"VibeGram-(\d+(?:\.\d+)+)", os.path.basename(a))
+        version = m.group(1) if m else ""
+        caption = f"🆕 VibeGram {version}\nОбновление придёт в приложении само — или установи этот файл."
+        if send_file(a, caption, chat_id=channel):
+            posted += 1
+    if posted:
+        send(f"📣 Выложил в {channel}: {posted} APK. Приложение предложит обновиться.")
+    else:
+        send(f"⚠️ Не смог выложить APK в {channel}. Сделай бота админом канала с правом публиковать "
+             "или поменяй канал: /channel @имя (или /channel off).")
+
+
 def start_build(zip_path, name):
     threading.Thread(target=run_build, args=(zip_path, name), daemon=True).start()
 
@@ -652,7 +678,8 @@ def start_build(zip_path, name):
 HELP = ("Пришли мне .zip с исходниками VibeGram — я обновлю их на сервере, соберу APK и пришлю сюда.\n"
         "Если сборка упадёт — пришлю ошибку и полный лог.\n\n"
         "/status — что сейчас происходит\n/log — текущий лог файлом\n/cancel — остановить сборку\n"
-        "/github <токен> — выкладывать исходники и APK на GitHub после сборки")
+        "/github <токен> — выкладывать исходники и APK на GitHub после сборки\n"
+        "/channel @канал — куда выкладывать APK для автообновления (/channel off — не выкладывать)")
 
 
 def fetch_document(doc):
@@ -753,6 +780,18 @@ def on_message(msg):
             send("Выкладываю сборку, которая ждала токен…")
             threading.Thread(target=publish_pending, daemon=True).start()
         return
+    if text.startswith("/channel"):
+        arg = text[len("/channel"):].strip()
+        if not arg:
+            send(f"Канал обновлений: {cfg.get('channel') or 'не задан'}.\n/channel @имя — поменять, /channel off — не выкладывать.")
+            return
+        if arg != "off" and not re.fullmatch(r"@[A-Za-z0-9_]{4,32}|-100\d+", arg):
+            send("Пришли так: /channel @vibegram_app")
+            return
+        cfg["channel"] = arg
+        save_config()
+        send("Не выкладываю APK в канал." if arg == "off" else f"✅ После сборки APK уйдёт в {arg}. Бот должен быть там админом.")
+        return
     if text.startswith("/status"):
         with state_lock:
             if state["running"]:
@@ -789,6 +828,7 @@ def main():
     cfg["owner"] = int(cfg["owner"])
     cfg.setdefault("api", "http://127.0.0.1:8081")
     cfg.setdefault("repo", "/root/VibeGram")
+    cfg.setdefault("channel", "@vibegram_app")
     os.makedirs(WORK, exist_ok=True)
     while True:  # the local Bot API server may still be starting
         try:

@@ -199,6 +199,12 @@ public class MainMenuHelper {
                             () -> FeedActivity.presentFeed(fragment),
                             null
                     );
+            case YEAR_REVIEW -> new MenuItemInfo(
+                    R.drawable.msg_stats,
+                    getString(R.string.VgYearMenu),
+                    () -> com.vibegram.messenger.yearreview.YearReviewActivity.open(fragment),
+                    null
+            );
             case SETTINGS -> new MenuItemInfo(
                     R.drawable.msg_settings,
                     getString(R.string.Settings),
