@@ -113,11 +113,12 @@ public class TranslateController extends BaseController {
     private Boolean contextTranslateEnabled;
 
     public boolean isChatTranslateEnabled() {
-        if (!getMessagesController().isTranslationsAutoEnabled() && !TranslatorUtils.isAlternativeProvider()) {
+        if (!getMessagesController().isTranslationsAutoEnabled() && !TranslationProviders.chatUsesHttp(currentAccount)) {
             return false;
         }
         if (chatTranslateEnabled == null) {
-            chatTranslateEnabled = messagesController.getMainSettings().getBoolean("translate_chat_button", false);
+            // VibeGram: on by default, chat translation is free here
+            chatTranslateEnabled = messagesController.getMainSettings().getBoolean("translate_chat_button", true);
         }
         return chatTranslateEnabled;
     }
@@ -1211,7 +1212,7 @@ public class TranslateController extends BaseController {
                     }
                 }
 
-                if (TranslatorUtils.isAlternativeProvider()) {
+                if (TranslationProviders.chatUsesHttp(currentAccount)) {
                     ChatTranslationBridge.translateMessages(
                         dialogId, isTranscription,
                         pendingTranslation1.messageIds, pendingTranslation1.messageTexts, pendingTranslation1.callbacks,
@@ -1510,7 +1511,7 @@ public class TranslateController extends BaseController {
 
                 final ArrayList<TLRPC.TL_textWithEntities> pollSources = collectPollSources(pendingTranslation1);
 
-                if (TranslatorUtils.isAlternativeProvider()) {
+                if (TranslationProviders.chatUsesHttp(currentAccount)) {
                     ChatTranslationBridge.translateTexts(dialogId, pollSources, normalizeLanguage(pendingTranslation1.language), translated -> {
                         if (translated != null) {
                             applyPollTranslations(pendingTranslation1, new ArrayList<>(translated));
@@ -1657,7 +1658,7 @@ public class TranslateController extends BaseController {
         if (message.messageOwner.rich_message == null) {
             return;
         }
-        if (TranslatorUtils.isAlternativeProvider()) {
+        if (TranslationProviders.chatUsesHttp(currentAccount)) {
             return;
         }
 

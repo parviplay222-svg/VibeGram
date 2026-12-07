@@ -11801,6 +11801,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             (
                 VoiceRecognitionController.isCustomRecognitionEnabled()
                 ||
+                com.vibegram.messenger.speech.FreeTranscription.canOffer(currentMessageObject, currentAccount)
+                ||
                 UserConfig.getInstance(currentAccount).isPremium()
                 ||
                 !TextUtils.isEmpty(currentMessageObject.messageOwner.voiceTranscription) &&

@@ -15,6 +15,8 @@
 
 package com.vibegram.messenger.translator
 
+import com.vibegram.messenger.translator.core.HttpTranslator
+
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.UserConfig
 
@@ -60,7 +62,19 @@ object TranslationProviders {
         return chat != null && chat.autotranslation
     }
 
+    /** VibeGram: translating whole chats is free for everyone (in Telegram it needs Premium). */
     @JvmStatic
-    fun isChatTranslationUnlocked(currentAccount: Int): Boolean =
-        isAlternative() || UserConfig.getInstance(currentAccount).isPremium
+    fun isChatTranslationUnlocked(currentAccount: Int): Boolean = true
+
+    /**
+     * Whole chats go through an HTTP translator unless Telegram itself can do it: with the Telegram provider and no
+     * Premium, Telegram's servers refuse chat translation, so Google translates them instead.
+     */
+    @JvmStatic
+    fun chatUsesHttp(currentAccount: Int): Boolean =
+        isAlternative() || !UserConfig.getInstance(currentAccount).isPremium
+
+    /** The translator for whole chats: the chosen one if it works over HTTP, Google otherwise. */
+    @JvmStatic
+    fun chatTranslator(): HttpTranslator = current() as? HttpTranslator ?: GoogleTranslator.getInstance()
 }

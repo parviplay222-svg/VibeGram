@@ -383,6 +383,15 @@
             </intent-filter>
         </receiver>
 
+        <!-- VibeGram: the evening reminder about flames that go out at midnight -->
+        <receiver
+            android:name="com.vibegram.messenger.streak.StreakReminder"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.vibegram.messenger.STREAK_REMINDER"/>
+            </intent-filter>
+        </receiver>
+
         <receiver android:name=".CallReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.PHONE_STATE"/>

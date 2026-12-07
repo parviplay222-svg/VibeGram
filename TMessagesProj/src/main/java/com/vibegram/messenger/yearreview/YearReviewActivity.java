@@ -75,6 +75,10 @@ public class YearReviewActivity extends BaseFragment {
 
     private YearReviewLoader loader;
     private YearReviewData data;
+    // "Мы с тобой": the same screen about one private chat
+    private final long pairDialog;
+    private PairLoader pairLoader;
+    private PairData pairData;
     private final HashMap<Long, ImageReceiver> avatarReceivers = new HashMap<>();
     private boolean busy;
 
@@ -85,13 +89,31 @@ public class YearReviewActivity extends BaseFragment {
     }
 
     public YearReviewActivity() {
-        super(new Bundle());
+        this(new Bundle());
+    }
+
+    public YearReviewActivity(Bundle args) {
+        super(args);
+        pairDialog = args != null ? args.getLong("pair", 0) : 0;
+    }
+
+    /** "Мы с тобой" for the private chat with this user. */
+    public static void openPair(BaseFragment from, long userId) {
+        if (from == null || userId <= 0) {
+            return;
+        }
+        Bundle args = new Bundle();
+        args.putLong("pair", userId);
+        from.presentFragment(new YearReviewActivity(args));
     }
 
     @Override
     public void onFragmentDestroy() {
         if (loader != null) {
             loader.cancel();
+        }
+        if (pairLoader != null) {
+            pairLoader.cancel();
         }
         for (ImageReceiver r : avatarReceivers.values()) {
             r.onDetachedFromWindow();
@@ -173,6 +195,23 @@ public class YearReviewActivity extends BaseFragment {
     // ------------------------------------------------------------------ loading
 
     private void startLoading() {
+        if (pairDialog != 0) {
+            pairLoader = new PairLoader(currentAccount, pairDialog, new PairLoader.Listener() {
+                @Override
+                public void onProgress(float progress) {
+                    if (loadingView != null) {
+                        loadingView.setProgress(progress);
+                    }
+                }
+
+                @Override
+                public void onDone(PairData result) {
+                    showPairCards(result);
+                }
+            });
+            pairLoader.start();
+            return;
+        }
         loader = new YearReviewLoader(currentAccount, new YearReviewLoader.Listener() {
             @Override
             public void onProgress(float progress) {
@@ -189,16 +228,42 @@ public class YearReviewActivity extends BaseFragment {
         loader.start();
     }
 
+    private YearCards.Avatars avatarSource() {
+        return dialogId -> {
+            ImageReceiver r = avatarReceivers.get(dialogId);
+            return r != null ? r.getBitmap() : null;
+        };
+    }
+
+    private void showPairCards(PairData result) {
+        if (fragmentView == null || getParentActivity() == null) {
+            return;
+        }
+        pairData = result;
+        ArrayList<TLRPC.User> users = new ArrayList<>();
+        users.add(result.me);
+        users.add(result.peer);
+        loadAvatars(users);
+        reveal(PairCards.build(result, getConnectionsManager().getCurrentTime(), avatarSource()));
+    }
+
     private void showCards(YearReviewData result) {
         if (fragmentView == null || getParentActivity() == null) {
             return;
         }
         data = result;
-        loadAvatars();
-        ArrayList<YearCards.Card> cards = YearCards.build(result, dialogId -> {
-            ImageReceiver r = avatarReceivers.get(dialogId);
-            return r != null ? r.getBitmap() : null;
-        });
+        ArrayList<TLRPC.User> users = new ArrayList<>();
+        for (YearReviewData.Person p : data.top) {
+            users.add(p.user);
+        }
+        if (data.streakUser != null) {
+            users.add(data.streakUser);
+        }
+        loadAvatars(users);
+        reveal(YearCards.build(result, avatarSource()));
+    }
+
+    private void reveal(ArrayList<YearCards.Card> cards) {
         storyView.setCards(cards);
         storyView.setVisibility(View.VISIBLE);
         storyView.setAlpha(0f);
@@ -209,14 +274,7 @@ public class YearReviewActivity extends BaseFragment {
         buttons.animate().alpha(1f).setStartDelay(250).setDuration(300).start();
     }
 
-    private void loadAvatars() {
-        ArrayList<TLRPC.User> users = new ArrayList<>();
-        for (YearReviewData.Person p : data.top) {
-            users.add(p.user);
-        }
-        if (data.streakUser != null) {
-            users.add(data.streakUser);
-        }
+    private void loadAvatars(ArrayList<TLRPC.User> users) {
         for (TLRPC.User user : users) {
             if (user == null || avatarReceivers.containsKey(user.id)) {
                 continue;
@@ -254,14 +312,14 @@ public class YearReviewActivity extends BaseFragment {
             pictureFailed();
             return;
         }
-        final int year = data != null ? data.year : 0;
+        final String prefix = pairDialog != 0 ? "VibeGram_pair" : "VibeGram_" + (data != null ? data.year : 0);
         final int number = storyView.index() + 1;
         Utilities.globalQueue.postRunnable(() -> {
             File result = null;
             try {
                 File dir = new File(pictureRoot(), "vibe_year");
                 if (dir.exists() || dir.mkdirs()) {
-                    File file = new File(dir, "VibeGram_" + year + "_" + number + ".png");
+                    File file = new File(dir, prefix + "_" + number + ".png");
                     try (FileOutputStream out = new FileOutputStream(file)) {
                         bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
                     }
@@ -399,7 +457,8 @@ public class YearReviewActivity extends BaseFragment {
                 Intent intent = new Intent(Intent.ACTION_SEND);
                 intent.setType("image/png");
                 intent.putExtra(Intent.EXTRA_STREAM, uri);
-                intent.putExtra(Intent.EXTRA_TEXT, LocaleController.formatString(R.string.VgYearShareText, data != null ? data.year : 0));
+                intent.putExtra(Intent.EXTRA_TEXT, pairDialog != 0 ? LocaleController.getString(R.string.VgPairShareText)
+                        : LocaleController.formatString(R.string.VgYearShareText, data != null ? data.year : 0));
                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 activity.startActivity(Intent.createChooser(intent, LocaleController.getString(R.string.VgYearShare)));
             } catch (Throwable t) {
@@ -436,7 +495,9 @@ public class YearReviewActivity extends BaseFragment {
         private final YearCards.Card backdrop;
         private final long started = SystemClock.elapsedRealtime();
         private float progress, shown;
-        private final int[] captions = {R.string.VgYearLoading1, R.string.VgYearLoading2, R.string.VgYearLoading3, R.string.VgYearLoading4};
+        private final int[] captions = pairDialog != 0
+                ? new int[]{R.string.VgPairLoading1, R.string.VgPairLoading2, R.string.VgPairLoading3}
+                : new int[]{R.string.VgYearLoading1, R.string.VgYearLoading2, R.string.VgYearLoading3, R.string.VgYearLoading4};
 
         LoadingView(Context context) {
             super(context);
@@ -477,7 +538,8 @@ public class YearReviewActivity extends BaseFragment {
 
             textPaint.setTypeface(YearCards.serif());
             textPaint.setTextSize(dp(20));
-            canvas.drawText(LocaleController.formatString(R.string.VgYearLoadingTitle, YearReviewData.currentReviewYear()), cx, cy + r + dp(52), textPaint);
+            canvas.drawText(pairDialog != 0 ? LocaleController.getString(R.string.VgPairLoadingTitle)
+                    : LocaleController.formatString(R.string.VgYearLoadingTitle, YearReviewData.currentReviewYear()), cx, cy + r + dp(52), textPaint);
             int caption = captions[(int) (time / 2.6f) % captions.length];
             textPaint.setTypeface(null);
             textPaint.setTextSize(dp(15));

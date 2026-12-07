@@ -109,6 +109,15 @@ public final class HistoryCounter {
         })));
     }
 
+    public interface Answer {
+        void done(TLObject response, TLRPC.TL_error error);
+    }
+
+    /** Any request through the shared queue (at most 4 at a time, short FLOOD_WAIT retried); answer on the UI thread. */
+    public static void request(int account, TLObject req, Answer callback) {
+        send(account, req, callback::done);
+    }
+
     private static int floodWait(TLRPC.TL_error error) {
         if (error == null || error.text == null || !error.text.contains("FLOOD")) {
             return 0;

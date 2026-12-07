@@ -690,6 +690,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     private final static int add_to_folder = 99;
     private final static int vibe_supporter = 120;
+    private final static int vibe_pair = 121;
 
     private Rect rect = new Rect();
 
@@ -2842,6 +2843,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     args.putLong("user_id", user.id);
                     args.putBoolean("addContact", true);
                     openAddToContact(user, args);
+                } else if (id == vibe_pair) {
+                    com.vibegram.messenger.yearreview.YearReviewActivity.openPair(ProfileActivity.this, userId);
                 } else if (id == vibe_supporter) {
                     com.vibegram.messenger.badges.Supporters.toggle(ProfileActivity.this, getMessagesController().getUser(userId));
                 } else if (id == share_contact) {
@@ -13129,6 +13132,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     }
                     if (getMessagesController().config.walletAvailable.get() && !MessagesController.isSupportUser(user) && !UserObject.isService(user.id)) {
                         otherItem.addSubItem(send_money, R.drawable.ic_gram, LocaleController.getString(R.string.WalletSendMoney));
+                    }
+                    if (!user.self && !user.bot && !MessagesController.isSupportUser(user)) {
+                        // VibeGram: "Мы с тобой" — your chat with this person as postcards
+                        otherItem.addSubItem(vibe_pair, R.drawable.msg_reactions, getString(R.string.VgPairMenu));
                     }
                     if (com.vibegram.messenger.badges.Supporters.canManage(currentAccount)) {
                         // VibeGram team only: give or take the "supported VibeGram" badge

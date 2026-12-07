@@ -72,11 +72,7 @@ object ChatTranslationBridge {
         toLang: String,
         onDone: (List<TLRPC.TL_textWithEntities?>?, Boolean) -> Unit
     ) {
-        val translator = TranslatorUtils.getCurrentTranslator() as? HttpTranslator
-        if (translator == null) {
-            onDone(null, false)
-            return
-        }
+        val translator = TranslationProviders.chatTranslator()
         FormattedTranslation.translate(dialogId, sources, "auto", toLang, translator, false) { results, error ->
             val cancelled = error is TranslationError.Cancelled
             val translated = if (cancelled) null else List(sources.size) { i ->

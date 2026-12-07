@@ -149,6 +149,7 @@ class ChatsPreferencesActivity : BasePreferencesActivity() {
         WORD_FILTERS,
         WORD_FILTERS_IN_CHATS,
         STREAKS,
+        STREAK_REMINDERS,
         ALLOW_SCREENSHOTS;
 
         val id: Int = ordinal + 1
@@ -354,6 +355,9 @@ class ChatsPreferencesActivity : BasePreferencesActivity() {
     override fun fillItems(items: ArrayList<UItem>, adapter: UniversalAdapter) {
         items.add(UItem.asHeader(getString(R.string.VgPrivacyHeader)))
         items.add(uCheck(ChatsItem.STREAKS, getString(R.string.VgStreaksSetting), streaks, subtext = getString(R.string.VgStreaksSettingInfo), linkAlias = "streaks"))
+        if (streaks) {
+            items.add(uCheck(ChatsItem.STREAK_REMINDERS, getString(R.string.VgStreakReminders), streakReminders, subtext = getString(R.string.VgStreakRemindersInfo), linkAlias = "streakReminders"))
+        }
         items.add(uCheck(ChatsItem.ALLOW_SCREENSHOTS, getString(R.string.VgAllowScreenshots), allowScreenshots, subtext = getString(R.string.VgAllowScreenshotsInfo), linkAlias = "allowScreenshots"))
         items.add(uCheck(ChatsItem.SAVE_DELETED_MESSAGES, getString(R.string.VgSaveDeleted), saveDeletedMessages, subtext = getString(R.string.VgSaveDeletedInfo), linkAlias = "saveDeletedMessages"))
         items.add(UItem.asShadow(getString(R.string.VgSaveDeletedNote)))
@@ -458,8 +462,13 @@ class ChatsPreferencesActivity : BasePreferencesActivity() {
             ChatsItem.WORD_FILTERS -> editWordFilters()
             ChatsItem.WORD_FILTERS_IN_CHATS -> toggleBooleanSettingAndRefresh(item) { wordFiltersInChats = it }
             ChatsItem.ALLOW_SCREENSHOTS -> toggleBooleanSettingAndRefresh(item) { allowScreenshots = it }
+            ChatsItem.STREAK_REMINDERS -> {
+                toggleBooleanSettingAndRefresh(item) { streakReminders = it }
+                com.vibegram.messenger.streak.StreakReminder.schedule(org.telegram.messenger.ApplicationLoader.applicationContext)
+            }
             ChatsItem.STREAKS -> {
                 toggleBooleanSettingAndRefresh(item) { streaks = it }
+                com.vibegram.messenger.streak.StreakReminder.schedule(org.telegram.messenger.ApplicationLoader.applicationContext)
                 NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_NAME)
             }
             ChatsItem.CHANNEL_PROXIES -> com.vibegram.messenger.proxy.ChannelProxies.fetch { added ->

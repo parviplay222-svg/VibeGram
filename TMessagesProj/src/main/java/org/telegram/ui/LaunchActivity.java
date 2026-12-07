@@ -817,6 +817,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
         checkAppUpdate(false);
         VibeConfig.init();
+        com.vibegram.messenger.streak.StreakReminder.schedule(getApplicationContext()); // VibeGram: evening flame reminder
 
         BackupAgent.requestBackup();
 

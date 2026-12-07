@@ -308,9 +308,14 @@ final class YearCards {
             text.setLetterSpacing(0.14f);
             text.setColor(0xCC2A3550);
             text.setTextAlign(Paint.Align.CENTER);
-            c.drawText(LocaleController.formatString(R.string.VgYearFooter, d.year).toUpperCase(), w / 2, h - 10 * u, text);
+            c.drawText(footerText().toUpperCase(), w / 2, h - 10 * u, text);
             text.setLetterSpacing(0f);
             text.setTextAlign(Paint.Align.LEFT);
+        }
+
+        /** The line at the very bottom of the card. */
+        String footerText() {
+            return LocaleController.formatString(R.string.VgYearFooter, d.year);
         }
 
         // ---------------------------------------------------------- type
@@ -395,6 +400,37 @@ final class YearCards {
         }
 
         // ---------------------------------------------------------- ornaments
+
+        /** A cream gift tag with a notched left end, a hole and a string. */
+        void tag(Canvas c, float l, float t, float r, float b, float u, String s, int stringColor, float k) {
+            float right = l + (r - l) * k;
+            float notch = 14 * u, mid = (t + b) / 2;
+            path.reset();
+            path.moveTo(l + notch, t);
+            path.lineTo(right - 6 * u, t);
+            path.quadTo(right, t, right, t + 6 * u);
+            path.lineTo(right, b - 6 * u);
+            path.quadTo(right, b, right - 6 * u, b);
+            path.lineTo(l + notch, b);
+            path.lineTo(l, mid);
+            path.close();
+            paint.setColor(0xFFF6EEDC);
+            c.drawPath(path, paint);
+            paint.setColor(bottom);
+            c.drawCircle(l + notch, mid, 3.4f * u, paint);
+            paint.setColor(stringColor);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1.6f * u);
+            path.reset();
+            path.moveTo(l + notch, mid);
+            path.quadTo(l - 2 * u, mid + 14 * u, l - 12 * u, mid + 6 * u);
+            c.drawPath(path, paint);
+            paint.setStyle(Paint.Style.FILL);
+            if (k > 0.6f) {
+                line(c, fit(s, medium(), 16, u, right - l - notch - 22 * u), l + notch + 12 * u, mid + 6 * u, 16, u, INK, medium(), Paint.Align.LEFT);
+            }
+        }
+
 
         /** A divider: a line, a snowflake, a line. */
         void divider(Canvas c, float cx, float y, float halfWidth, float u, int color) {
@@ -664,35 +700,6 @@ final class YearCards {
             }
         }
 
-        /** A cream gift tag with a notched left end, a hole and a string. */
-        private void tag(Canvas c, float l, float t, float r, float b, float u, String s, int stringColor, float k) {
-            float right = l + (r - l) * k;
-            float notch = 14 * u, mid = (t + b) / 2;
-            path.reset();
-            path.moveTo(l + notch, t);
-            path.lineTo(right - 6 * u, t);
-            path.quadTo(right, t, right, t + 6 * u);
-            path.lineTo(right, b - 6 * u);
-            path.quadTo(right, b, right - 6 * u, b);
-            path.lineTo(l + notch, b);
-            path.lineTo(l, mid);
-            path.close();
-            paint.setColor(0xFFF6EEDC);
-            c.drawPath(path, paint);
-            paint.setColor(PINE_BOTTOM);
-            c.drawCircle(l + notch, mid, 3.4f * u, paint);
-            paint.setColor(stringColor);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(1.6f * u);
-            path.reset();
-            path.moveTo(l + notch, mid);
-            path.quadTo(l - 2 * u, mid + 14 * u, l - 12 * u, mid + 6 * u);
-            c.drawPath(path, paint);
-            paint.setStyle(Paint.Style.FILL);
-            if (k > 0.6f) {
-                line(c, fit(s, medium(), 16, u, right - l - notch - 22 * u), l + notch + 12 * u, mid + 6 * u, 16, u, INK, medium(), Paint.Align.LEFT);
-            }
-        }
     }
 
     /** The people hanging on the garland like ornaments. */
@@ -861,13 +868,25 @@ final class YearCards {
     }
 
     /** The hours as a wreath: 24 sprigs, the busiest hour with berries. */
-    static final class PersonaCard extends Card {
+    static class PersonaCard extends Card {
         private final int persona;
 
         PersonaCard(YearReviewData d) {
             super(d, d.persona() == YearReviewData.PERSONA_NIGHT || d.persona() == YearReviewData.PERSONA_EVENING ? NIGHT_TOP : PINE_TOP,
                     d.persona() == YearReviewData.PERSONA_NIGHT || d.persona() == YearReviewData.PERSONA_EVENING ? NIGHT_BOTTOM : PINE_BOTTOM, true);
             this.persona = d.persona();
+        }
+
+        String kickerText() {
+            return LocaleController.getString(R.string.VgYearPersonaKicker);
+        }
+
+        String titleFor(int persona, String standard) {
+            return standard;
+        }
+
+        String subFor(int persona, String standard) {
+            return standard;
         }
 
         @Override
@@ -895,8 +914,10 @@ final class YearCards {
                     sub = LocaleController.getString(R.string.VgYearPersonaDayText);
                     break;
             }
+            title = titleFor(persona, title);
+            sub = subFor(persona, sub);
             float cx = w / 2;
-            kicker(c, LocaleController.getString(R.string.VgYearPersonaKicker), cx, 76 * u, u, GOLD, Paint.Align.CENTER);
+            kicker(c, kickerText(), cx, 76 * u, u, GOLD, Paint.Align.CENTER);
             float cy = 196 * u, inner = 62 * u, maxLen = 40 * u;
             int max = 1;
             for (int v : d.hours) {
@@ -987,7 +1008,7 @@ final class YearCards {
     }
 
     /** The longest streak: a candle with a living flame. */
-    static final class StreakCard extends Card {
+    static class StreakCard extends Card {
         private final Avatars avatars;
 
         StreakCard(YearReviewData d, Avatars avatars) {
@@ -995,10 +1016,14 @@ final class YearCards {
             this.avatars = avatars;
         }
 
+        String kickerText() {
+            return LocaleController.getString(R.string.VgYearStreakKicker);
+        }
+
         @Override
         void content(Canvas c, float w, float h, float u, float t, float time) {
             float cx = w / 2;
-            kicker(c, LocaleController.getString(R.string.VgYearStreakKicker), cx, 76 * u, u, GOLD, Paint.Align.CENTER);
+            kicker(c, kickerText(), cx, 76 * u, u, GOLD, Paint.Align.CENTER);
             // candle
             float candleTop = 196 * u, candleW = 46 * u, candleH = 120 * u;
             paint.setShader(new RadialGradient(cx, candleTop - 24 * u, 110 * u, 0x66FFB648, 0x00FFB648, Shader.TileMode.CLAMP));

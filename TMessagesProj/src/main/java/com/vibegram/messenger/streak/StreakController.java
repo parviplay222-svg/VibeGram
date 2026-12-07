@@ -352,6 +352,34 @@ public final class StreakController implements NotificationCenter.NotificationCe
         }
     }
 
+    /**
+     * Chats whose flame (at least {@link #MIN_VISIBLE} days) goes out at midnight unless someone writes today:
+     * {dialogId, days, meWroteToday (0/1), peerWroteToday (0/1)}. Reads the data first when the app was just
+     * started for this (the reminder alarm). Calls back on the UI thread.
+     */
+    public void collectAtRisk(org.telegram.messenger.Utilities.Callback<ArrayList<long[]>> callback) {
+        queue.postRunnable(() -> {
+            loadIfNeeded();
+            ArrayList<long[]> out = new ArrayList<>();
+            int today = today();
+            synchronized (lock) {
+                if (days != null) {
+                    for (Long did : days.keySet()) {
+                        if (did == null || did <= 0) {
+                            continue;
+                        }
+                        Info info = computeLocked(did, today);
+                        if (info.state == STATE_AT_RISK && info.count >= MIN_VISIBLE) {
+                            out.add(new long[]{did, info.count, info.meToday ? 1 : 0, info.peerToday ? 1 : 0});
+                        }
+                    }
+                }
+            }
+            out.sort((a, b) -> Long.compare(b[1], a[1])); // longest flames first
+            AndroidUtilities.runOnUIThread(() -> callback.run(out));
+        });
+    }
+
     private int secondsLeft() {
         int t = now() + MSK_OFFSET;
         return 86400 - (int) Math.floorMod((long) t, 86400L);

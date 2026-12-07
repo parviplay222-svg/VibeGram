@@ -212,6 +212,15 @@ public class TranscribeButton {
             return;
         }
         clickedToOpen = false;
+        // VibeGram: without Premium the first tap offers free on-phone recognition instead of Telegram's paywall
+        if (!shouldBeOpen && !loading && com.vibegram.messenger.speech.FreeTranscription.interceptTap(parent.getMessageObject())) {
+            pressed = false;
+            if (selectorDrawable instanceof RippleDrawable) {
+                selectorDrawable.setState(StateSet.NOTHING);
+                parent.invalidate();
+            }
+            return;
+        }
         boolean processClick, toOpen = !shouldBeOpen;
         if (!shouldBeOpen) {
             processClick = !loading;
@@ -662,6 +671,11 @@ public class TranscribeButton {
         );
     }
 
+    /** VibeGram: transcribe right after free recognition was set up (see FreeTranscription). */
+    public static void transcribeNow(MessageObject messageObject) {
+        transcribePressed(messageObject, true, null);
+    }
+
     private static void transcribePressed(MessageObject messageObject, boolean open, ChatMessageCell.ChatMessageCellDelegate delegate) {
         if (messageObject == null || messageObject.messageOwner == null || !messageObject.isSent()) {
             return;
@@ -927,7 +941,8 @@ public class TranscribeButton {
         if (messageObject == null || messageObject.messageOwner == null) {
             return false;
         }
-        if (VoiceRecognitionController.isCustomRecognitionEnabled()) {
+        if (VoiceRecognitionController.isCustomRecognitionEnabled()
+                || com.vibegram.messenger.speech.FreeTranscription.canOffer(messageObject, messageObject.currentAccount)) {
             return false;
         }
         if (isFreeTranscribeInChat(messageObject)) {

@@ -243,7 +243,7 @@ class GeneralPreferencesActivity : BasePreferencesActivity() {
         get() = messagesController.translateController.isChatTranslateEnabled
 
     private val isChatTranslateLocked: Boolean
-        get() = !userConfig.isPremium && !TranslatorUtils.isAlternativeProvider()
+        get() = false // VibeGram: free for everyone
 
     private fun handleChatTranslateClick(item: UItem) {
         if (!item.checked && isChatTranslateLocked) {

@@ -1964,6 +1964,7 @@ public class ChatActivity extends BaseFragment implements
     private final static int vibe_silence = 150;
     private final static int vibe_streak = 151;
     private final static int vibe_msg_stats = 152;
+    private final static int vibe_pair = 153;
     private boolean vibeStreakHintChecked;
 
     /** VibeGram: the streak right after the name in the header (bright when today counts, pale until then); a tap on it opens the streak. */
@@ -4409,6 +4410,10 @@ public class ChatActivity extends BaseFragment implements
                     toggleMute(false);
                 } else if (id == vibe_silence) {
                     showSilenceDialog();
+                } else if (id == vibe_pair) {
+                    if (currentUser != null) {
+                        com.vibegram.messenger.yearreview.YearReviewActivity.openPair(ChatActivity.this, currentUser.id);
+                    }
                 } else if (id == vibe_msg_stats) {
                     com.vibegram.messenger.stats.MessageStatsSheet.show(ChatActivity.this, getDialogId());
                 } else if (id == vibe_streak) {
@@ -4943,6 +4948,8 @@ public class ChatActivity extends BaseFragment implements
                 headerItem.lazilyAddSubItem(vibe_msg_stats, R.drawable.msg_stats, LocaleController.getString(R.string.VgStatsMenu));
             }
             if (chatMode == MODE_DEFAULT && currentUser != null && !currentUser.self && !currentUser.bot && currentEncryptedChat == null) {
+                // VibeGram: "Мы с тобой" — your chat with this person as postcards
+                headerItem.lazilyAddSubItem(vibe_pair, R.drawable.msg_reactions, LocaleController.getString(R.string.VgPairMenu));
                 headerItem.lazilyAddSubItem(vibe_silence, R.drawable.msg_mute_period, LocaleController.getString(R.string.VgSilence));
                 if (com.vibegram.messenger.streak.StreakController.isEnabled() && com.vibegram.messenger.streak.StreakController.getInstance(currentAccount).isStreakDialog(currentUser.id)) {
                     // VibeGram: «огонёк» with this person; the history is looked through once in the background
@@ -18470,30 +18477,12 @@ public class ChatActivity extends BaseFragment implements
         final long did = messageObject.getDialogId();
         final int mid = messageObject.getId();
         final String current = messageObject.messageOwner != null ? messageObject.messageOwner.message : "";
+        final int currentDate = messageObject.messageOwner != null ? messageObject.messageOwner.edit_date : 0;
         com.vibegram.messenger.history.MessageHistory.loadVersions(currentAccount, did, mid, versions -> {
             if (getParentActivity() == null) {
                 return;
             }
-            SpannableStringBuilder sb = new SpannableStringBuilder();
-            if (versions.isEmpty()) {
-                sb.append(LocaleController.getString(R.string.VgEditHistoryEmpty));
-            } else {
-                for (com.vibegram.messenger.history.MessageHistory.Version v : versions) {
-                    int start = sb.length();
-                    sb.append(LocaleController.formatDateTime(v.date, true));
-                    sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, sb.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    sb.append("\n").append(v.text == null ? "" : v.text).append("\n\n");
-                }
-                int start = sb.length();
-                sb.append(LocaleController.getString(R.string.VgEditHistoryNow));
-                sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, sb.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
-                sb.append("\n").append(current == null ? "" : current);
-            }
-            AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
-            builder.setTitle(LocaleController.getString(R.string.VgEditHistory));
-            builder.setMessage(sb);
-            builder.setPositiveButton(LocaleController.getString(R.string.OK), null);
-            showDialog(builder.create());
+            com.vibegram.messenger.history.EditHistorySheet.show(this, versions, current, currentDate);
         });
     }
 

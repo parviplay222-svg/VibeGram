@@ -276,6 +276,8 @@ var wordFiltersInChats by BooleanPref(true)
 
 // VibeGram: «огонёк» — streaks in private chats, counted on this phone (com.vibegram.messenger.streak)
 var streaks by BooleanPref(true)
+// VibeGram: a notification in the evening when a flame would go out at midnight
+var streakReminders by BooleanPref(true)
 
 // VibeGram: screenshots in chats where Telegram's "no saving" is on (secret chats and view-once media stay protected)
 var allowScreenshots by BooleanPref(true)

@@ -99,7 +99,8 @@ Restart=always
 RestartSec=5
 Environment=HOME=/root
 WorkingDirectory=/root
-KillMode=control-group
+KillMode=process
+OOMScoreAdjust=-900
 TimeoutStopSec=30
 
 [Install]

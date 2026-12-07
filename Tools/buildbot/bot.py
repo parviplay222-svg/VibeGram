@@ -45,11 +45,12 @@ CONFIG_PATH = os.environ.get("VGBOT_CONFIG", "/etc/vgbot/config.json")
 DATA_IN_CONTAINER = "/var/lib/telegram-bot-api"
 WORK = os.environ.get("VGBOT_WORK", "/var/lib/vgbot/work")
 BUILD_TIMEOUT = 5 * 3600
+POLL = 20  # seconds between progress updates
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 cfg = {}
 state_lock = threading.Lock()
-state = {"proc": None, "running": False, "started": 0.0, "stage": "", "log": None, "queued": None, "cancelled": False,
+state = {"proc": None, "pid": None, "running": False, "started": 0.0, "stage": "", "log": None, "queued": None, "cancelled": False,
          "await_token": False}
 PENDING_DIR = os.path.join(WORK, "pending")  # a build waiting for the GitHub token
 
@@ -275,14 +276,62 @@ def fmt_time(sec):
     return f"{sec // 3600} ч {sec % 3600 // 60} мин" if sec >= 3600 else f"{sec // 60} мин {sec % 60} с"
 
 
-def run_build(zip_path, name):
+JOB_PATH = os.path.join(WORK, "job.json")  # the build in progress: survives a restart of the bot
+MAX_ATTEMPTS = 2
+
+
+def save_job(job):
+    tmp = JOB_PATH + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(job, f)
+    os.replace(tmp, JOB_PATH)
+
+
+def load_job():
+    try:
+        return json.load(open(JOB_PATH))
+    except Exception:
+        return None
+
+
+def drop_job():
+    try:
+        os.remove(JOB_PATH)
+    except OSError:
+        pass
+
+
+def pid_alive(pid):
+    """The build's bash is still running (a pid can be reused, so check that it is our build.sh)."""
+    try:
+        os.kill(pid, 0)
+        cmd = open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode(errors="replace")
+        return "build.sh" in cmd
+    except Exception:
+        return False
+
+
+def oom_hint(since):
+    """'серверу не хватило памяти' when the kernel killed something for memory after `since`."""
+    try:
+        r = subprocess.run(["journalctl", "-k", "--no-pager", "-q", "--since", f"@{int(since)}"],
+                           capture_output=True, text=True, timeout=20)
+        if re.search(r"Out of memory|oom-kill|Killed process", r.stdout):
+            return ("\nПричина: серверу не хватило оперативной памяти, система остановила процесс. "
+                    "Помогут файл подкачки (swap) или сервер с большей памятью.")
+    except Exception:
+        pass
+    return ""
+
+
+def run_build(zip_path, name, attempt=1, status=None):
     repo = cfg["repo"]
-    src = None
-    status = send(f"📦 {name}\nРаспаковываю…")
+    status = status or send(f"📦 {name}\nРаспаковываю…")
     t0 = time.time()
     log_path = os.path.join(WORK, f"build-{time.strftime('%Y%m%d-%H%M%S')}.log")
+    rc_path = os.path.join(WORK, "build.rc")
     with state_lock:
-        state.update(running=True, started=t0, stage="Распаковка", log=log_path, cancelled=False)
+        state.update(running=True, started=t0, stage="Распаковка", log=log_path, cancelled=False, proc=None, pid=None)
     try:
         src = unpack(zip_path)
         edit(status, f"📦 {name}\nОбновляю исходники в {repo}…")
@@ -294,23 +343,60 @@ def run_build(zip_path, name):
         if not env.get("VIBE_API_ID") or not env.get("VIBE_API_HASH"):
             raise RuntimeError("нет ключей API: файл ~/.vibegram/api.env пуст (переустанови бота командой)")
         os.chmod(os.path.join(repo, "build.sh"), 0o755)
+        try:
+            os.remove(rc_path)
+        except OSError:
+            pass
         logf = open(log_path, "w")
-        proc = subprocess.Popen(["bash", "./build.sh"], cwd=repo, env=env, stdin=subprocess.DEVNULL,
-                                stdout=logf, stderr=subprocess.STDOUT, start_new_session=True)
+        # the exit code goes to a file, so a restarted bot can still learn how the build ended
+        # own process group (so /cancel stops gradle too); if the server runs out of memory the kernel should kill
+        # the build, not the bot (oom_score_adj is inherited by gradle)
+        script = 'echo 500 > /proc/self/oom_score_adj 2>/dev/null; bash ./build.sh; echo $? > "$0"'
+        proc = subprocess.Popen(["bash", "-c", script, rc_path], cwd=repo, env=env,
+                                stdin=subprocess.DEVNULL, stdout=logf, stderr=subprocess.STDOUT,
+                                start_new_session=True)
+        logf.close()
+        job = {"zip": zip_path, "name": name, "log": log_path, "rc": rc_path, "started": t0, "pid": proc.pid,
+               "src": src, "status": status, "attempt": attempt}
+        save_job(job)
         with state_lock:
             state["proc"] = proc
+            state["pid"] = proc.pid
             state["stage"] = "build.sh запущен"
-        last = ""
+    except Exception as e:
+        log(traceback.format_exc())
+        edit(status, f"❌ Не получилось: {e}")
+        if os.path.exists(log_path) and os.path.getsize(log_path):
+            send_file(log_path, "Лог")
+        finish_job(zip_path)
+        return
+    watch_build(job)
+
+
+def watch_build(job):
+    """Waits for the build (started by this bot or by the bot before a restart) and reports the result."""
+    status, t0, log_path, pid = job.get("status"), job["started"], job["log"], job["pid"]
+    with state_lock:
+        state.update(running=True, started=t0, log=log_path, pid=pid)
+    proc = state.get("proc") if state.get("pid") == pid and state.get("proc") is not None else None
+    last = ""
+    try:
         while True:
-            try:
-                rc = proc.wait(timeout=20)
-                break
-            except subprocess.TimeoutExpired:
-                pass
+            if proc is not None:
+                try:
+                    proc.wait(timeout=POLL)
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+            else:
+                if not pid_alive(pid):
+                    break
+                time.sleep(POLL)
             if time.time() - t0 > BUILD_TIMEOUT:
-                os.killpg(proc.pid, signal.SIGTERM)
-                rc = proc.wait()
-                break
+                try:
+                    os.killpg(pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
             stage = stage_of(log_path)
             with state_lock:
                 state["stage"] = stage
@@ -318,13 +404,51 @@ def run_build(zip_path, name):
             if text != last:
                 edit(status, text)
                 last = text
-        logf.close()
-        took = fmt_time(time.time() - t0)
-        log_text = open(log_path, encoding="utf-8", errors="replace").read()
+        report_build(job)
+    except Exception as e:
+        log(traceback.format_exc())
+        edit(status, f"❌ Не получилось: {e}")
+        finish_job(job.get("zip"))
 
-        if state["cancelled"]:
-            edit(status, f"⛔ Сборка остановлена ({took})")
+
+def read_rc(job):
+    try:
+        return int(open(job["rc"]).read().strip())
+    except Exception:
+        return None
+
+
+def report_build(job):
+    repo = cfg["repo"]
+    status, t0, log_path, src = job.get("status"), job["started"], job["log"], job.get("src")
+    took = fmt_time(time.time() - t0)
+    rc = read_rc(job)
+    try:
+        log_text = open(log_path, encoding="utf-8", errors="replace").read()
+    except OSError:
+        log_text = ""
+
+    if state["cancelled"]:
+        edit(status, f"⛔ Сборка остановлена ({took})")
+        finish_job(job.get("zip"))
+        return
+    if rc is None or rc in (137, 143):
+        # killed from outside: the bot restarted with the old service settings, or the server ran out of memory
+        hint = oom_hint(t0)
+        attempt = job.get("attempt", 1)
+        if attempt < MAX_ATTEMPTS and os.path.exists(job.get("zip") or ""):
+            edit(status, f"⚠️ Сборка прервалась через {took}.{hint}\nЗапускаю её заново сам.")
+            drop_job()
+            with state_lock:
+                state.update(running=False, proc=None, pid=None)
+            run_build(job["zip"], job["name"], attempt + 1)
             return
+        edit(status, f"❌ Сборка прервалась через {took} и повтор тоже не дошёл до конца.{hint}\nПолный лог — файлом.")
+        if os.path.exists(log_path):
+            send_file(log_path, "Полный лог сборки")
+        finish_job(job.get("zip"))
+        return
+    try:
         if rc == 0:
             apks = sorted(
                 (os.path.join(repo, "out", f) for f in os.listdir(os.path.join(repo, "out")) if f.endswith(".apk")),
@@ -334,41 +458,79 @@ def run_build(zip_path, name):
                 edit(status, f"⚠️ Сборка прошла ({took}), но APK в out/ не найден")
                 send_file(log_path, "Полный лог сборки")
                 return
-            version = app_version(src)
+            version = app_version(src) if src and os.path.isdir(src) else "?"
             edit(status, f"✅ VibeGram {version} собран за {took}. Отправляю APK…")
             for a in apks:
                 mb = os.path.getsize(a) / 1048576
                 send_file(a, f"✅ VibeGram {version} — {os.path.basename(a)} ({mb:.0f} МБ), сборка {took}")
             post_to_channel(apks)
-            publish_or_wait(src, apks)
+            if src and os.path.isdir(src):
+                publish_or_wait(src, apks)
         else:
             edit(status, f"❌ Сборка упала (код {rc}, {took}). Ошибка ниже, полный лог — файлом.")
-            send(error_report(log_text), pre=True)
+            send(error_report(log_text) + oom_hint(t0), pre=True)
             send_file(log_path, "Полный лог сборки")
     except Exception as e:
         log(traceback.format_exc())
         edit(status, f"❌ Не получилось: {e}")
-        if os.path.exists(log_path) and os.path.getsize(log_path):
-            send_file(log_path, "Лог")
     finally:
-        shutil.rmtree(os.path.join(WORK, "src"), ignore_errors=True)
-        self_update()
-        with state_lock:
-            state.update(running=False, proc=None)
-            nxt, state["queued"] = state["queued"], None
-        try:
+        finish_job(job.get("zip"))
+
+
+def finish_job(zip_path):
+    drop_job()
+    shutil.rmtree(os.path.join(WORK, "src"), ignore_errors=True)
+    self_update()
+    with state_lock:
+        state.update(running=False, proc=None, pid=None)
+        nxt, state["queued"] = state["queued"], None
+    try:
+        if zip_path:
             os.remove(zip_path)
+    except OSError:
+        pass
+    # keep the last 10 logs
+    logs = sorted(f for f in os.listdir(WORK) if f.startswith("build-") and f.endswith(".log"))
+    for f in logs[:-10]:
+        try:
+            os.remove(os.path.join(WORK, f))
         except OSError:
             pass
-        # keep the last 10 logs
-        logs = sorted(f for f in os.listdir(WORK) if f.startswith("build-") and f.endswith(".log"))
-        for f in logs[:-10]:
-            try:
-                os.remove(os.path.join(WORK, f))
-            except OSError:
-                pass
-        if nxt:
-            start_build(*nxt)
+    if nxt:
+        start_build(*nxt)
+
+
+def resume_after_restart():
+    """The bot was restarted while a build was running: keep watching it, or report how it ended."""
+    job = load_job()
+    if not job:
+        return
+    if pid_alive(job.get("pid", -1)):
+        send(f"🔁 Бот перезапустился, сборка {job.get('name', '')} продолжается. /status — где она сейчас.")
+    else:
+        send(f"🔁 Бот перезапустился во время сборки {job.get('name', '')}. Проверяю, чем она закончилась…")
+    threading.Thread(target=watch_build, args=(job,), daemon=True).start()
+
+
+def protect_from_restart_and_oom():
+    """The bot and the build must not die together: a restart of the bot (self-update, crash) leaves the build
+    running (KillMode=process), and when memory runs out the kernel picks the build, not the bot."""
+    try:
+        with open("/proc/self/oom_score_adj", "w") as f:
+            f.write("-900")
+    except OSError:
+        pass
+    dropin_dir = "/etc/systemd/system/vgbot.service.d"
+    dropin = os.path.join(dropin_dir, "keep-build.conf")
+    body = "[Service]\nKillMode=process\nOOMScoreAdjust=-900\n"
+    try:
+        if not os.path.exists(dropin) or open(dropin).read() != body:
+            os.makedirs(dropin_dir, exist_ok=True)
+            with open(dropin, "w") as f:
+                f.write(body)
+            subprocess.run(["systemctl", "daemon-reload"], timeout=60)
+    except Exception as e:
+        log("drop-in skipped:", e)
 
 
 # ------------------------------------------------------------------ GitHub
@@ -807,13 +969,13 @@ def on_message(msg):
             send("Логов пока нет.")
     elif text.startswith("/cancel"):
         with state_lock:
-            proc = state["proc"]
+            pid = state.get("pid")
             state["queued"] = None
-            if proc:
+            if pid:
                 state["cancelled"] = True
-        if proc:
+        if pid:
             try:
-                os.killpg(proc.pid, signal.SIGTERM)
+                os.killpg(pid, signal.SIGTERM)
             except ProcessLookupError:
                 pass
             send("Останавливаю сборку…")
@@ -842,7 +1004,11 @@ def main():
         call("deleteWebhook", http_timeout=10)
     except Exception:
         pass
-    send("🤖 Бот сборки на связи. Пришли .zip с исходниками.")
+    protect_from_restart_and_oom()
+    if load_job():
+        resume_after_restart()
+    else:
+        send("🤖 Бот сборки на связи. Пришли .zip с исходниками.")
     if not cfg.get("github_token") and not cfg.get("github_disabled"):
         ask_token("После каждой сборки я выкладываю исходники и APK на GitHub и пишу сюда версию.")
     offset = None
